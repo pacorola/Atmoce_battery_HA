@@ -272,7 +272,9 @@
         "state": {
           "forced_charge": "Charge forcée",
           "forced_discharge": "Décharge forcée",
-          "battery_managed": "Géré par la batterie"
+          "battery_managed": "Géré par la batterie",
+          "self_consumption": "Autoconsommation (Home Assistant)",
+          "standby": "Veille"
         }
       },
       "forced_mode_type": {
@@ -280,7 +282,8 @@
         "state": {
           "target_soc": "Charge cible",
           "duration": "Durée",
-          "soc_duration": "Charge et durée"
+          "soc_duration": "Charge et durée",
+          "no_limit": "Sans limite (jusqu'au changement)"
         }
       },
       "work_mode": {

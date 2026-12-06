@@ -92,8 +92,8 @@ GRID_STATUS_MIN_PROTOCOL = 0x0105
 REG_COMM_CONTROL_MODE         = (60301, "uint16", 1,     None,  "0=Local 1=Remote")
 REG_ACTIVE_POWER_FIXED        = (60302, "uint32", 0.001, "kW",  "Active power fixed setpoint")
 REG_ACTIVE_POWER_PCT          = (60304, "uint16", 0.1,   "%",   "Active power percentage [0,100]")
-REG_FORCED_CMD                = (60310, "uint16", 1,     None,  "0=ForceCharge 1=ForceDischarge 2=Exit")
-REG_FORCED_MODE               = (60311, "uint16", 1,     None,  "0=TargetSOC 1=Duration 2=Both")
+REG_FORCED_CMD                = (60310, "uint16", 1,     None,  "0=ForceCharge 1=ForceDischarge 2=Exit 4=SelfConsumption 99=Standby")
+REG_FORCED_MODE               = (60311, "uint16", 1,     None,  "0=TargetSOC 1=Duration 2=Either 3=Neither")
 REG_FORCED_TARGET_SOC         = (60312, "uint16", 1,     "%",   "Forced charge/discharge target SOC")
 REG_FORCED_DURATION           = (60313, "uint16", 1,     "min", "Forced charge/discharge duration [0,1440]")
 REG_FORCED_POWER              = (60314, "uint32", 0.001, "kW",  "Forced charge/discharge power")
@@ -163,10 +163,15 @@ WEB_REFRESH_SECONDS = 15 * 60
 FORCED_CMD_CHARGE    = 0
 FORCED_CMD_DISCHARGE = 1
 FORCED_CMD_AUTO      = 2   # "Administrado por batería"
+# Added to 60310 in protocol V1.6. Both are Modbus commands, so they hold only
+# under remote control, unlike FORCED_CMD_AUTO, which hands control back.
+FORCED_CMD_SELF_CONSUMPTION = 4
+FORCED_CMD_STANDBY          = 99   # neither charges nor discharges
 
 FORCED_MODE_SOC      = 0
 FORCED_MODE_DURATION = 1
 FORCED_MODE_BOTH     = 2
+FORCED_MODE_NONE     = 3   # V1.6: ignore target SOC and duration, run until exited
 
 # ── Config entry keys ────────────────────────────────────────────────────────
 CONF_HOST             = "host"

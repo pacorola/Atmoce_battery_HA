@@ -19,8 +19,11 @@ from .const import (
     FORCED_CMD_AUTO,
     FORCED_CMD_CHARGE,
     FORCED_CMD_DISCHARGE,
+    FORCED_CMD_SELF_CONSUMPTION,
+    FORCED_CMD_STANDBY,
     FORCED_MODE_BOTH,
     FORCED_MODE_DURATION,
+    FORCED_MODE_NONE,
     FORCED_MODE_SOC,
     KEY_BATTERY_RESERVED_SOC,
     KEY_END_OF_CHARGE_SOC,
@@ -421,10 +424,17 @@ class AtmoceForcedCommandSelect(CoordinatorEntity[AtmoceCoordinator], SelectEnti
         FORCED_CMD_CHARGE:    "forced_charge",
         FORCED_CMD_DISCHARGE: "forced_discharge",
         FORCED_CMD_AUTO:      "battery_managed",
+        # Protocol V1.6. Untested on older gateways, which may refuse them.
+        FORCED_CMD_SELF_CONSUMPTION: "self_consumption",
+        FORCED_CMD_STANDBY:          "standby",
     }
     _OPTION_TO_CMD: ClassVar[dict[str, int]] = {
         v: k for k, v in _CMD_TO_OPTION.items()
     }
+    # Commands that run off the staged target SOC, duration and power.
+    _USES_FORCED_PARAMS: ClassVar[frozenset[int]] = frozenset(
+        {FORCED_CMD_CHARGE, FORCED_CMD_DISCHARGE}
+    )
 
     def __init__(self, coordinator: AtmoceCoordinator) -> None:
         super().__init__(coordinator)
@@ -448,6 +458,13 @@ class AtmoceForcedCommandSelect(CoordinatorEntity[AtmoceCoordinator], SelectEnti
             # (self-use/TOU).
             await self.coordinator.async_set_forced_command(cmd)
             await self.coordinator.async_set_remote_control(False)
+        elif cmd not in self._USES_FORCED_PARAMS:
+            # Self-consumption and standby are Modbus commands too, so they need
+            # remote control, but they take no target SOC, duration or power:
+            # the staged parameters stay staged for the next forced charge or
+            # discharge.
+            await self.coordinator.async_set_remote_control(True)
+            await self.coordinator.async_set_forced_command(cmd)
         else:
             # This is where a forced charge or discharge actually begins, so it
             # is where everything it needs comes together. The gateway ignores
@@ -517,6 +534,8 @@ class AtmoceForcedModeSelect(CoordinatorEntity[AtmoceCoordinator], SelectEntity)
         FORCED_MODE_SOC:      "target_soc",
         FORCED_MODE_DURATION: "duration",
         FORCED_MODE_BOTH:     "soc_duration",
+        # Protocol V1.6: the forced command runs until another one replaces it.
+        FORCED_MODE_NONE:     "no_limit",
     }
     _OPTION_TO_MODE: ClassVar[dict[str, int]] = {
         v: k for k, v in _MODE_TO_OPTION.items()

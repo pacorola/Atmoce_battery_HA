@@ -25,8 +25,11 @@ from custom_components.atmoce.const import (
     FORCED_CMD_AUTO,
     FORCED_CMD_CHARGE,
     FORCED_CMD_DISCHARGE,
+    FORCED_CMD_SELF_CONSUMPTION,
+    FORCED_CMD_STANDBY,
     FORCED_MODE_BOTH,
     FORCED_MODE_DURATION,
+    FORCED_MODE_NONE,
     FORCED_MODE_SOC,
     WORK_MODE_SELF_POWERED,
     WORK_MODE_TOU,
@@ -228,6 +231,69 @@ class TestForcedParamsAreStaged:
         await entity.async_select_option("battery_managed")
 
         coord.async_apply_staged_params.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("option", "cmd"),
+        [("self_consumption", FORCED_CMD_SELF_CONSUMPTION), ("standby", FORCED_CMD_STANDBY)],
+    )
+    @pytest.mark.asyncio
+    async def test_v16_commands_take_control_without_the_forced_params(self, option, cmd):
+        """Self-consumption and standby are Modbus commands with no SOC/duration/power."""
+        coord = _make_coordinator({"forced_cmd": FORCED_CMD_AUTO})
+        entity = _make_entity(AtmoceForcedCommandSelect, coord)
+
+        calls = []
+        coord.async_set_remote_control = AsyncMock(
+            side_effect=lambda v: calls.append(("remote", v))
+        )
+        coord.async_set_forced_command = AsyncMock(
+            side_effect=lambda v: calls.append(("cmd", v))
+        )
+
+        await entity.async_select_option(option)
+
+        assert calls == [("remote", True), ("cmd", cmd)]
+        coord.async_apply_staged_params.assert_not_awaited()
+
+
+class TestV16Options:
+    @pytest.mark.parametrize(
+        ("raw", "option"),
+        [
+            (FORCED_CMD_CHARGE, "forced_charge"),
+            (FORCED_CMD_SELF_CONSUMPTION, "self_consumption"),
+            (FORCED_CMD_STANDBY, "standby"),
+        ],
+    )
+    def test_command_reads_back(self, raw, option):
+        entity = _make_entity(AtmoceForcedCommandSelect, _make_coordinator({"forced_cmd": raw}))
+        assert entity.current_option == option
+
+    def test_no_limit_mode_reads_back(self):
+        entity = _make_entity(AtmoceForcedModeSelect, _make_coordinator({"forced_mode": 3}))
+        assert entity.current_option == "no_limit"
+
+    @pytest.mark.asyncio
+    async def test_no_limit_mode_writes_3(self):
+        coord = _make_coordinator({"forced_mode": FORCED_MODE_SOC})
+        entity = _make_entity(AtmoceForcedModeSelect, coord)
+        await entity.async_select_option("no_limit")
+        coord.async_set_forced_mode.assert_awaited_once_with(FORCED_MODE_NONE)
+
+    def test_every_option_has_a_translation(self):
+        import json
+        import pathlib
+
+        root = pathlib.Path(__file__).parent.parent / "custom_components" / "atmoce"
+        for path in [root / "strings.json", *sorted((root / "translations").glob("*.json"))]:
+            selects = json.loads(path.read_text(encoding="utf-8"))["entity"]["select"]
+            for cls, key in [
+                (AtmoceForcedCommandSelect, "battery_command"),
+                (AtmoceForcedModeSelect, "forced_mode_type"),
+            ]:
+                options = set(cls._MODE_TO_OPTION.values() if hasattr(cls, "_MODE_TO_OPTION")
+                              else cls._CMD_TO_OPTION.values())
+                assert options <= set(selects[key]["state"]), (path.name, key)
 
 
 class TestDispatchPower:

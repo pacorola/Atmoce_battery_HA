@@ -110,12 +110,12 @@ Entities are grouped by category on the device page. The operating controls sit 
 
 | Entity | Description |
 |--------|-------------|
-| `select.atmoce_ms_7k_u_battery_command` | `forced_charge` / `forced_discharge` / `battery_managed`. Picking a forced option takes remote control and applies the parameters below; `battery_managed` exits forced mode and hands control back |
+| `select.atmoce_ms_7k_u_battery_command` | `forced_charge` / `forced_discharge` / `battery_managed` / `self_consumption` / `standby`. Picking a forced option takes remote control and applies the parameters below; `battery_managed` exits forced mode and hands control back. `self_consumption` and `standby` (gateway protocol V1.6) also take remote control but use none of the parameters: the battery runs self-consumption under Home Assistant's control, or neither charges nor discharges |
 | `switch.atmoce_ms_7k_u_remote_control` | Whether the battery obeys Modbus at all. The command select turns it on and off for you; set it by hand only to use dispatch power |
 | `number.atmoce_ms_7k_u_forced_target_soc` | Charge or discharge until this SOC *(config)* |
 | `number.atmoce_ms_7k_u_forced_duration` | Run for this many minutes, 0–1440 *(config)* |
 | `number.atmoce_ms_7k_u_forced_power` | Power to force with, up to the battery rating *(config)* |
-| `select.atmoce_ms_7k_u_forced_mode_type` | `target_soc` / `duration` / `soc_duration` — which of the two above applies *(config)* |
+| `select.atmoce_ms_7k_u_forced_mode_type` | `target_soc` / `duration` / `soc_duration` / `no_limit` — which of the two above ends the forced command; `soc_duration` stops at whichever comes first, `no_limit` (protocol V1.6) ignores both and runs until you pick another command *(config)* |
 | `number.atmoce_ms_7k_u_dispatch_power` | Direct power setpoint in kW, negative to charge. Only available while remote control is on, since that is the only mode the battery follows it in *(config)* |
 | `button.atmoce_ms_7k_u_reset_gateway` | Restart the gateway *(config)* |
 
@@ -150,8 +150,8 @@ The value of a select is a slug; the label you see is translated. Automations mu
 
 | Select | Values |
 |--------|--------|
-| `battery_command` | `forced_charge`, `forced_discharge`, `battery_managed` |
-| `forced_mode_type` | `target_soc`, `duration`, `soc_duration` |
+| `battery_command` | `forced_charge`, `forced_discharge`, `battery_managed`, `self_consumption`, `standby` |
+| `forced_mode_type` | `target_soc`, `duration`, `soc_duration`, `no_limit` |
 | `self_managed_mode` | `self_powered`, `time_of_use` |
 
 ---
