@@ -39,6 +39,15 @@ _CHANGE_MODEL_URL = f"{CLOUD_WEB_BASE_URL}/energy-manage/web/storageModel/change
 # are handled separately.
 _MODEL_ID_FIELD = "stationId"
 
+# The one exception to echoing everything back. A gateway without silent mode
+# can still report silentMode: true (with supportSilentMode: false), and every
+# save that carries it is refused with code 7389, "the device reports an
+# operation failure", whatever else is in the body (issue #10). Tested against
+# a real station: the full body fails every time, the same body without this
+# field works every time, and the web portal never sends it.
+_SILENT_MODE_FIELD = "silentMode"
+_SILENT_MODE_SUPPORT_FIELD = "supportSilentMode"
+
 
 class AtmoceWebClient:
     """Minimal async client for the Atmoce web-portal private API."""
@@ -130,6 +139,8 @@ class AtmoceWebClient:
         # The portal submits workModel as a string.
         if body.get("workModel") is not None:
             body["workModel"] = str(body["workModel"])
+        if not body.get(_SILENT_MODE_SUPPORT_FIELD):
+            body.pop(_SILENT_MODE_FIELD, None)
         body.update(updates)
 
         payload = await self._async_post(_CHANGE_MODEL_URL, body)
