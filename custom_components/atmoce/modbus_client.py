@@ -21,6 +21,7 @@ from .const import (
     REG_BATTERY_MODE,
     REG_BATTERY_POWER,
     REG_BATTERY_RATED_ENERGY,
+    REG_BATTERY_RUNNING_STATUS,
     REG_BATTERY_SOC,
     REG_BATTERY_STATUS,
     REG_COMM_CONTROL_MODE,
@@ -253,8 +254,13 @@ class AtmoceModbusClient:
         # as the poll interval, so grid status is only read where the protocol has it.
         if (data["protocol_version"] or 0) >= GRID_STATUS_MIN_PROTOCOL:
             await safe("grid_status", self._read_uint16(REG_GRID_STATUS[0]))
+            await safe(
+                "battery_running_status",
+                self._read_uint16(REG_BATTERY_RUNNING_STATUS[0]),
+            )
         else:
             data["grid_status"] = None
+            data["battery_running_status"] = None
 
         # Apply scales
         def scale(key: str, factor: float) -> None:

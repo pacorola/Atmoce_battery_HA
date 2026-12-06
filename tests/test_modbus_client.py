@@ -242,3 +242,28 @@ class TestPhasesBC:
             await client.async_connect()
         client._read_holding = fake.read_holding
         assert client.three_phase is None
+
+
+class TestBatteryRunningStatus:
+    """60098 shares 60096's protocol gate (both added in V1.5)."""
+
+    @pytest.mark.asyncio
+    async def test_read_on_new_protocol(self):
+        # A real MC100 (protocol 0x0106) discharging reads 2 here
+        client, _ = _client({**_BASE, 60026: 0x0106, 60096: 0, 60098: 2})
+        data = await client.async_fetch_all()
+        assert data["battery_running_status"] == 2
+
+    @pytest.mark.asyncio
+    async def test_old_protocol_never_reads_it(self):
+        client, fake = _client({**_BASE, 60026: 0x0104, 60098: 2})
+        data = await client.async_fetch_all()
+        assert 60098 not in fake.reads
+        assert data["battery_running_status"] is None
+
+    @pytest.mark.asyncio
+    async def test_failed_read_keeps_grid_status(self):
+        client, _ = _client({**_BASE, 60026: 0x0106, 60096: 1})
+        data = await client.async_fetch_all()
+        assert data["battery_running_status"] is None
+        assert data["grid_status"] == 1

@@ -173,6 +173,9 @@
       "battery_status": {
         "name": "Battery Status"
       },
+      "battery_running_status": {
+        "name": "Battery Running Status"
+      },
       "battery_mode": {
         "name": "Battery Operating Mode"
       },

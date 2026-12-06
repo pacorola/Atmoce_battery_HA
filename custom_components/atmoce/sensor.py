@@ -201,6 +201,21 @@ SENSOR_DESCRIPTIONS: tuple[AtmoceeSensorDescription, ...] = (
         icon="mdi:battery-charging",
         value_map={1: "charging", 2: "discharging", 99: "idle"},
     ),
+    # 60098 (protocol V1.5+): like battery_status, but it also tells a battery
+    # that is shut down or has an alarm from one that is merely idle.
+    AtmoceeSensorDescription(
+        key="battery_running_status",
+        data_key="battery_running_status",
+        name="Battery Running Status",
+        icon="mdi:battery-heart-variant",
+        value_map={
+            0: "idle",
+            1: "charging",
+            2: "discharging",
+            3: "shutdown",
+            4: "fault",
+        },
+    ),
     AtmoceeSensorDescription(
         key="battery_mode",
         data_key="battery_mode",

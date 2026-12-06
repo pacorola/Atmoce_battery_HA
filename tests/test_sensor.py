@@ -68,6 +68,14 @@ class TestAtmoceSensorNativeValue:
         sensor = self._make_sensor("battery_mode", {"battery_mode": 10})
         assert sensor.native_value == "remote_control"
 
+    @pytest.mark.parametrize(
+        "raw, expected",
+        [(0, "idle"), (1, "charging"), (2, "discharging"), (3, "shutdown"), (4, "fault")],
+    )
+    def test_battery_running_status(self, raw, expected):
+        sensor = self._make_sensor("battery_running_status", {"battery_running_status": raw})
+        assert sensor.native_value == expected
+
     def test_station_status_normal(self):
         sensor = self._make_sensor("station_status", {"station_status": 0})
         assert sensor.native_value == "normal"
@@ -95,8 +103,8 @@ class TestSensorDescriptions:
         assert len(keys) == len(set(keys)), "Duplicate sensor keys found"
 
     def test_expected_sensor_count(self):
-        # 28 sensors defined in SENSOR_DESCRIPTIONS (4 of them three-phase only)
-        assert len(SENSOR_DESCRIPTIONS) == 28
+        # 29 sensors defined in SENSOR_DESCRIPTIONS (4 of them three-phase only)
+        assert len(SENSOR_DESCRIPTIONS) == 29
 
 
 class TestDeviceInfo:

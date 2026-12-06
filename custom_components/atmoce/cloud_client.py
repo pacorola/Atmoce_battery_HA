@@ -106,6 +106,7 @@ class AtmoceCloudClient:
             "grid_voltage_c": None,
             "grid_current_c": None,
             "battery_dispatch_power": None,
+            "battery_running_status": None,
             "comm_control_mode": None,
             "forced_cmd": None,
             "forced_mode": None,
