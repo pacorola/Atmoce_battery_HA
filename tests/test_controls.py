@@ -616,30 +616,59 @@ class TestPowerLimit:
         await entity.async_set_native_value(0)
         entity.coordinator.async_set_power_limit.assert_awaited_once_with("grid_export_limit", 0)
 
-    @pytest.mark.asyncio
-    async def test_self_managed_battery_refuses_without_writing(self):
-        from homeassistant.exceptions import ServiceValidationError
+    @staticmethod
+    def _record(entity) -> list:
+        calls: list = []
+        coord = entity.coordinator
+        coord.async_set_remote_control = AsyncMock(
+            side_effect=lambda v: calls.append(("remote", v))
+        )
+        coord.async_set_forced_command = AsyncMock(
+            side_effect=lambda v: calls.append(("cmd", v))
+        )
+        coord.async_set_power_limit = AsyncMock(
+            side_effect=lambda k, w: calls.append(("limit", k, w))
+        )
+        return calls
 
+    @pytest.mark.asyncio
+    async def test_self_managed_battery_takes_and_hands_back_control(self):
+        # The limit outlives remote control, so it must be liftable from here
         entity = _limit(
             "grid_export_limit", {"comm_control_mode": 0, "forced_cmd": FORCED_CMD_AUTO}
         )
-        with pytest.raises(ServiceValidationError):
+        calls = self._record(entity)
+        await entity.async_set_native_value(50.0)
+        assert calls == [
+            ("remote", True),
+            ("cmd", FORCED_CMD_STANDBY),
+            ("limit", "grid_export_limit", self.NO_LIMIT),
+            ("cmd", FORCED_CMD_AUTO),
+            ("remote", False),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_control_is_handed_back_even_if_the_write_fails(self):
+        entity = _limit(
+            "grid_export_limit", {"comm_control_mode": 0, "forced_cmd": FORCED_CMD_AUTO}
+        )
+        calls = self._record(entity)
+
+        def fail(key, watts):
+            calls.append(("limit", key, watts))
+            raise OSError("gateway gone")
+
+        entity.coordinator.async_set_power_limit = AsyncMock(side_effect=fail)
+        with pytest.raises(OSError):
             await entity.async_set_native_value(1.0)
-        entity.coordinator.async_set_power_limit.assert_not_awaited()
+        assert calls[-2:] == [("cmd", FORCED_CMD_AUTO), ("remote", False)]
 
-    def test_refusal_message_is_translated(self):
-        import json
-        import pathlib
-
-        base = pathlib.Path(__file__).parent.parent / "custom_components" / "atmoce"
-        for name in (
-            "strings.json",
-            "translations/en.json",
-            "translations/es.json",
-            "translations/fr.json",
-        ):
-            data = json.loads((base / name).read_text(encoding="utf-8"))
-            assert data["exceptions"]["power_limit_needs_control"]["message"], name
+    @pytest.mark.asyncio
+    async def test_under_remote_control_nothing_else_is_touched(self):
+        entity = _limit("grid_export_limit", {"comm_control_mode": 1, "forced_cmd": 0})
+        calls = self._record(entity)
+        await entity.async_set_native_value(2.0)
+        assert calls == [("limit", "grid_export_limit", 2000)]
 
 
 class TestPVFixedPower:

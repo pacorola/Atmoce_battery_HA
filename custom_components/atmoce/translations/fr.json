@@ -345,10 +345,5 @@
         }
       }
     }
-  },
-  "exceptions": {
-    "power_limit_needs_control": {
-      "message": "Les limites de puissance ne peuvent être modifiées que lorsque Home Assistant contrôle la batterie. Activez d'abord le contrôle à distance ou choisissez dans « Commande de la batterie » une option autre que « Géré par la batterie »."
-    }
   }
 }

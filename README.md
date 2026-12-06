@@ -138,8 +138,10 @@ Gateways on protocol V1.6 (firmware 01.01.00.29 or later) get five more numbers,
 | `number.atmoce_ms_7k_u_grid_max_import_power` | Power drawn from the grid |
 
 - **The maximum means no limit.** The gateway stores "no limit" as a special value; Home Assistant shows it as the top of the range (the rated power, or 50 kW for the grid limits), and setting the top of the range writes "no limit" back. A `no_limit` attribute says which is which.
-- **They can only be changed while Home Assistant controls the battery:** remote control on, or a Battery Command other than `battery_managed`. That is the gateway's rule. At any other time the change is refused with a message, rather than taking remote control behind your back.
-- **Not tested on a real battery yet.** What has been checked: a real MC100 (firmware 01.01.00.30.06) reads "no limit" on all five. Two things are not known yet: whether a limit stays in force after control goes back to the battery, and whether the gateway accepts the change at all. If you try them, please report what you see in an issue.
+- **A limit stays on the gateway after control goes back to the battery.** On a real MC100 (firmware 01.01.00.30.06) a 3 kW charge limit set in standby was still there once the battery was self-managing again. Set the top of the range to lift it.
+- **They can be changed at any time.** The gateway only takes them while Home Assistant controls the battery, so when the battery is self-managed the integration takes control for a moment (standby), writes the limit and hands control back. The battery does not charge or discharge for those couple of seconds.
+- Some gateways report a rated solar power of 0 (a real MC100 does). The solar limit then tops out at 50 kW, like the grid limits.
+- Whether a limit left in place actually holds the battery back while it is self-managed has not been checked yet. If you see it either way, please say so in an issue.
 
 ### Battery limits and standing policy (atmocecloud.com login)
 

@@ -345,10 +345,5 @@
         }
       }
     }
-  },
-  "exceptions": {
-    "power_limit_needs_control": {
-      "message": "Los límites de potencia solo se pueden cambiar mientras Home Assistant controla la batería. Activa antes el control remoto o elige en «Comando de batería» una opción distinta de «Administrado por batería»."
-    }
   }
 }

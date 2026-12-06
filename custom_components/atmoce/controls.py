@@ -9,11 +9,9 @@ from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPower, UnitOfTime
-from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    DOMAIN,
     END_OF_CHARGE_SOC_MAX,
     END_OF_CHARGE_SOC_MIN,
     END_OF_DISCHARGE_SOC_MAX,
@@ -254,10 +252,13 @@ class AtmocePowerLimit(AtmoceNumber):
     GRID_LIMIT_MAX_KW ceiling of the grid limits, the two mean the same.
 
     The gateway takes these only while the battery is not self-managed (remote
-    control on, or a forced command other than "battery managed"). Rather than
-    grab remote control for a number, as AtmoceForcedParam explains, a write at
-    any other time is refused with a message. The number stays available so the
-    current value, and any limit still in force, can always be seen.
+    control on, or a forced command other than "battery managed"), yet keeps
+    them after control goes back: on a real MC100 a 3 kW charge limit set in
+    standby was still in 60318 once the battery was self-managing again. So a
+    limit has to be changeable at any time, or one could never be lifted. When
+    the battery is self-managed, the write briefly takes control (standby, the
+    tested way in), writes, and hands control back the way "battery managed"
+    does, even if the write fails.
     """
 
     _attr_native_min_value = 0
@@ -272,6 +273,7 @@ class AtmocePowerLimit(AtmoceNumber):
         if self._key == "battery_discharge_limit":
             return self.coordinator.max_discharge_kw
         if self._key == "pv_power_limit":
+            # Some gateways report 0 here (a real MC100 does), so fall back.
             return self.coordinator.data.get("pv_rated_power") or GRID_LIMIT_MAX_KW
         return GRID_LIMIT_MAX_KW
 
@@ -288,21 +290,25 @@ class AtmocePowerLimit(AtmoceNumber):
         return {"no_limit": raw == POWER_LIMIT_NONE if raw is not None else None}
 
     async def _async_write(self, value: float) -> None:
-        data = self.coordinator.data
-        if data.get("comm_control_mode") != 1 and data.get("forced_cmd") in (
-            FORCED_CMD_AUTO,
-            None,
-        ):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="power_limit_needs_control",
-            )
         watts = (
             POWER_LIMIT_NONE
             if value >= self.native_max_value
             else round(value * 1000)
         )
-        await self.coordinator.async_set_power_limit(self._key, watts)
+        data = self.coordinator.data
+        if data.get("comm_control_mode") == 1 or data.get("forced_cmd") not in (
+            FORCED_CMD_AUTO,
+            None,
+        ):
+            await self.coordinator.async_set_power_limit(self._key, watts)
+            return
+        await self.coordinator.async_set_remote_control(True)
+        try:
+            await self.coordinator.async_set_forced_command(FORCED_CMD_STANDBY)
+            await self.coordinator.async_set_power_limit(self._key, watts)
+        finally:
+            await self.coordinator.async_set_forced_command(FORCED_CMD_AUTO)
+            await self.coordinator.async_set_remote_control(False)
 
 
 class AtmocePVFixedPower(AtmoceNumber):

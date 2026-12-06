@@ -345,10 +345,5 @@
         }
       }
     }
-  },
-  "exceptions": {
-    "power_limit_needs_control": {
-      "message": "Power limits can only be changed while Home Assistant controls the battery. Turn on remote control or pick a Battery Command other than \"Battery managed\" first."
-    }
   }
 }
