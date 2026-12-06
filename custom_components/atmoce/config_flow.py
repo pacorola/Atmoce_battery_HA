@@ -312,13 +312,21 @@ class AtmoceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
 
         if user_input is not None:
-            return self.async_update_reload_and_abort(
+            # Update only: the entry's update listener does the reload. Reloading
+            # here as well (async_update_reload_and_abort) reloads twice, and
+            # Home Assistant 2026.12 refuses a reloading flow method on an entry
+            # that has an update listener.
+            self.hass.config_entries.async_update_entry(
                 entry,
-                data_updates=_specs_for(
-                    user_input[CONF_BATTERY_COUNT],
-                    stored_model=entry.data.get(CONF_BATTERY_MODEL),
-                ),
+                data={
+                    **entry.data,
+                    **_specs_for(
+                        user_input[CONF_BATTERY_COUNT],
+                        stored_model=entry.data.get(CONF_BATTERY_MODEL),
+                    ),
+                },
             )
+            return self.async_abort(reason="reconfigure_successful")
 
         schema = vol.Schema(
             {
@@ -356,11 +364,11 @@ class AtmoceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
 
             if not errors:
+                # The update listener reloads the entry; no reload here as well.
                 self.hass.config_entries.async_update_entry(
                     entry,
                     data={**entry.data, CONF_HOST: host, CONF_PORT: port},
                 )
-                await self.hass.config_entries.async_reload(entry.entry_id)
                 return self.async_abort(reason="reauth_successful")
 
         return self.async_show_form(
