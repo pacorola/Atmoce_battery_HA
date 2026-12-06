@@ -275,25 +275,27 @@ async def async_setup_entry(
     # Microinverters: one device each, added as the gateway reports them (a
     # failed first read, or a microinverter added later, shows up on a later
     # poll without a reload).
-    known: set[str] = set()
+    # Serial number -> how many of its panels already have entities, so a
+    # microinverter first read with no panels gets them on a later read.
+    known: dict[str, int] = {}
 
     @callback
     def _add_new_microinverters() -> None:
         new_entities: list[SensorEntity] = []
         for mi in coordinator.microinverters:
             serial = mi["serial_number"]
-            if serial in known:
-                continue
-            known.add(serial)
-            new_entities.extend(
-                AtmoceMicroinverterSensor(coordinator, serial, description, None)
-                for description in MI_SENSOR_DESCRIPTIONS
-            )
-            for channel in range(len(mi["channels"])):
+            if serial not in known:
+                known[serial] = 0
+                new_entities.extend(
+                    AtmoceMicroinverterSensor(coordinator, serial, description, None)
+                    for description in MI_SENSOR_DESCRIPTIONS
+                )
+            for channel in range(known[serial], len(mi["channels"])):
                 new_entities.extend(
                     AtmoceMicroinverterSensor(coordinator, serial, description, channel)
                     for description in MI_CHANNEL_SENSOR_DESCRIPTIONS
                 )
+            known[serial] = max(known[serial], len(mi["channels"]))
         if new_entities:
             async_add_entities(new_entities)
 

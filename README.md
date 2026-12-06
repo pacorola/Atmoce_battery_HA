@@ -117,7 +117,9 @@ Each microinverter managed by the gateway becomes its own device, **Atmoce MI â€
 | AC voltage / AC frequency | V / Hz | *(diagnostic)* |
 | Temperature | Â°C | *(diagnostic)* |
 
-> These registers are **not in Atmoce's Modbus documentation** (V1.2). They were found by reading a gateway with five 2-in-1 microinverters: one block of 100 holding registers per microinverter from address 0, the serial number at offset 1. The per-panel powers add up to the microinverter power, the microinverters to the gateway PV power, and the energy counters to the gateway totals. The temperature is inferred (its unit and plausibility fit, nothing confirms it). Microinverters with more than two inputs expose their first two only until someone confirms the layout. A failed read never affects the other entities.
+> **Energy dashboard:** add either the gateway's `PV Energy Total` *or* the per-microinverter (or per-panel) energy counters, never both: they measure the same production, so adding both counts it twice. The per-microinverter lifetime counters never go down: a lower reading is ignored, so a glitched read cannot be taken for a meter reset.
+
+> These registers are **not in Atmoce's Modbus documentation** (V1.2). They were found by reading a gateway with five 2-in-1 microinverters: one block of 100 holding registers per microinverter from address 0, the serial number at offset 1. The per-panel powers add up to the microinverter power, the microinverters to the gateway PV power, and the energy counters to the gateway totals. The temperature is inferred (its unit and plausibility fit, nothing confirms it). Microinverters with more than two inputs expose their first two only until someone confirms the layout. A failed read never affects the other entities, and after three failed reads in a row (a gateway without these blocks) they are only retried once an hour.
 
 ### Battery control (Modbus, local)
 

@@ -44,6 +44,8 @@ from .const import (
     KEY_SELL_TO_GRID_POWER_MAX,
     KEY_SELL_TO_GRID_UP_SOC,
     KEY_WORK_MODE,
+    MI_MAX_FAILURES,
+    MI_RETRY_AFTER,
     MI_SCAN_INTERVAL,
     MODBUS_RETRY_COUNT,
     SOURCE_CLOUD,
@@ -63,6 +65,31 @@ from .const import (
     WEB_REFRESH_SECONDS,
 )
 from .modbus_client import AtmoceModbusClient
+
+
+def _hold_lifetime_counters(
+    fresh: list[dict[str, Any]], previous: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Never let a microinverter's lifetime energy go down.
+
+    The sensors are total_increasing, so Home Assistant reads any drop as a
+    meter reset and counts the whole value again. A lifetime counter only goes
+    down on a glitched read (what the blocks show at night is unknown), so a
+    lower or missing value is replaced by the previous one. A replaced
+    microinverter has a new serial number and starts afresh.
+    """
+    old_by_serial = {mi["serial_number"]: mi for mi in previous}
+    for mi in fresh:
+        old = old_by_serial.get(mi["serial_number"])
+        if old is None:
+            continue
+        pairs = [(mi, old), *zip(mi.get("channels", []), old.get("channels", []))]
+        for new_values, old_values in pairs:
+            old_total = old_values.get("energy_total")
+            new_total = new_values.get("energy_total")
+            if old_total is not None and (new_total is None or new_total < old_total):
+                new_values["energy_total"] = old_total
+    return fresh
 
 # Everything that can go wrong reaching the Cloud Open API. The fallback is
 # best-effort, so these degrade to UpdateFailed rather than propagating.
@@ -184,6 +211,7 @@ class AtmoceCoordinator(DataUpdateCoordinator):
         # MI_SCAN_INTERVAL seconds rather than on every poll.
         self._mi_data: list[dict[str, Any]] = []
         self._mi_last_read: float | None = None
+        self._mi_failures: int = 0
 
         # Rolling consumption buffer for autonomy calculation
         self._consumption_history: list[float] = []
@@ -308,16 +336,36 @@ class AtmoceCoordinator(DataUpdateCoordinator):
         """Re-read the microinverter blocks when MI_SCAN_INTERVAL has passed.
 
         A failure keeps the previous values: these blocks are undocumented and
-        must never make the main poll fail.
+        must never make the main poll fail. After MI_MAX_FAILURES failures in a
+        row they are only retried every MI_RETRY_AFTER seconds, so a gateway
+        that never answers them does not hold every poll for the timeout.
         """
         now = self.hass.loop.time()
-        if self._mi_last_read is not None and now - self._mi_last_read < MI_SCAN_INTERVAL:
+        interval = (
+            MI_RETRY_AFTER if self._mi_failures >= MI_MAX_FAILURES else MI_SCAN_INTERVAL
+        )
+        if self._mi_last_read is not None and now - self._mi_last_read < interval:
             return
         self._mi_last_read = now
         try:
-            self._mi_data = await self._modbus.async_read_microinverters()
+            fresh = await self._modbus.async_read_microinverters()
         except (TimeoutError, ConnectionError, ModbusException, OSError) as exc:
-            _LOGGER.debug("Microinverter read failed: %s", exc)
+            self._mi_failures += 1
+            if self._mi_failures == MI_MAX_FAILURES:
+                _LOGGER.warning(
+                    "Microinverter blocks failed %d times in a row (%s); "
+                    "retrying every %d minutes from now on",
+                    self._mi_failures,
+                    exc,
+                    MI_RETRY_AFTER // 60,
+                )
+            else:
+                _LOGGER.debug("Microinverter read failed: %s", exc)
+            return
+        if self._mi_failures >= MI_MAX_FAILURES:
+            _LOGGER.info("Microinverter blocks readable again")
+        self._mi_failures = 0
+        self._mi_data = _hold_lifetime_counters(fresh, self._mi_data)
 
     @property
     def microinverters(self) -> list[dict[str, Any]]:

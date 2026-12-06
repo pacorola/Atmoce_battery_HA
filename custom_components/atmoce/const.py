@@ -92,6 +92,11 @@ REG_BATTERY_MAX_DISCHARGE     = (60202, "uint32", 0.01,  "kW",  "Max discharging
 MI_BLOCK_SIZE    = 100
 MI_MAX_COUNT     = 50            # safety cap on the scan
 MI_SCAN_INTERVAL = 60            # seconds; the gateway refreshes these slowly
+# A gateway without these blocks may not answer at all, and every read would
+# then hold the poll for the Modbus timeout. After MI_MAX_FAILURES failed
+# reads in a row they are only retried every MI_RETRY_AFTER seconds.
+MI_MAX_FAILURES  = 3
+MI_RETRY_AFTER   = 3600          # seconds
 MI_OFF_SN        = (1, 6)        # STR, 12 chars, e.g. "ES26721C4D3"
 MI_OFF_FW        = (12, 7)       # STR, e.g. "01.02.00.00.17"
 MI_OFF_RATED_POWER = 28          # U16, W
@@ -101,7 +106,8 @@ MI_OFF_ENERGY_TOTAL = 70         # U32, 0.01 kWh
 MI_OFF_ENERGY_DAILY = 72         # U32, 0.01 kWh
 MI_OFF_AC_VOLTAGE   = 80         # U16, 0.1 V
 MI_OFF_AC_FREQUENCY = 81         # U16, 0.01 Hz
-MI_OFF_TEMPERATURE  = 82         # U16, 0.1 °C (inferred: 22-29 °C on a sunny November noon)
+MI_OFF_TEMPERATURE  = 82         # I16, 0.1 °C (inferred: 22-29 °C on a sunny November noon;
+                                 # read as signed so that a sub-zero reading stays negative)
 # Per PV input (channel): U32 power (W), U32 lifetime energy, U32 daily energy
 # (both 0.01 kWh), then DC voltage (0.1 V) and DC current (0.01 A).
 MI_CHANNELS = (

@@ -101,12 +101,20 @@ def parse_microinverter(regs: list[int]) -> dict[str, Any] | None:
     if not serial:
         return None
     start, length = MI_OFF_FW
+    firmware = _regs_to_str(regs[start:start + length])
 
     def u16(offset: int, factor: float = 1) -> float | int | None:
         raw = regs[offset]
         if raw == MI_NOT_AVAILABLE:
             return None
         return round(raw * factor, 3) if factor != 1 else raw
+
+    def i16(offset: int, factor: float = 1) -> float | int | None:
+        raw = regs[offset]
+        if raw == MI_NOT_AVAILABLE:
+            return None
+        value = struct.unpack(">h", struct.pack(">H", raw))[0]
+        return round(value * factor, 3) if factor != 1 else value
 
     def u32(offset: int, factor: float = 1) -> float | int | None:
         raw = _regs_to_uint32(regs[offset:offset + 2])
@@ -129,7 +137,7 @@ def parse_microinverter(regs: list[int]) -> dict[str, Any] | None:
 
     return {
         "serial_number":  serial,
-        "firmware":       _regs_to_str(regs[start:start + length]),
+        "firmware":       firmware,
         "rated_power":    u16(MI_OFF_RATED_POWER),
         "channel_count":  channel_count,
         "ac_power":       u32(MI_OFF_AC_POWER),
@@ -137,7 +145,7 @@ def parse_microinverter(regs: list[int]) -> dict[str, Any] | None:
         "energy_daily":   u32(MI_OFF_ENERGY_DAILY, 0.01),
         "ac_voltage":     u16(MI_OFF_AC_VOLTAGE, 0.1),
         "ac_frequency":   u16(MI_OFF_AC_FREQUENCY, 0.01),
-        "temperature":    u16(MI_OFF_TEMPERATURE, 0.1),
+        "temperature":    i16(MI_OFF_TEMPERATURE, 0.1),
         "channels":       channels,
     }
 

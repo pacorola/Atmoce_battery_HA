@@ -73,6 +73,11 @@ class TestParseMicroinverter:
         mi = parse_microinverter(_block(values={**_REAL, 82: 0xFFFF}))
         assert mi["temperature"] is None
 
+    def test_temperature_below_zero(self):
+        # -2.5 °C as a signed 16-bit value
+        mi = parse_microinverter(_block(values={**_REAL, 82: 0x10000 - 25}))
+        assert mi["temperature"] == pytest.approx(-2.5)
+
 
 class _FakeBlocks:
     def __init__(self, blocks: list[list[int]], fail_at: int | None = None):
@@ -141,3 +146,65 @@ class TestCoordinatorRefresh:
         data = await coordinator._async_update_data()   # due, but fails
         assert data["microinverters"] == first           # previous values kept
         assert data["active_source"] == "Modbus"         # main poll unaffected
+
+    @pytest.mark.asyncio
+    async def test_paused_after_repeated_failures(self, coordinator):
+        from unittest.mock import AsyncMock
+
+        from custom_components.atmoce.const import (
+            MI_MAX_FAILURES,
+            MI_RETRY_AFTER,
+            MI_SCAN_INTERVAL,
+        )
+
+        now = [0.0]
+        coordinator.hass.loop.time = lambda: now[0]
+        coordinator.firmware_version = "01.02.00.01.17"  # skip identity reads
+        coordinator._modbus.async_fetch_all = AsyncMock(return_value={})
+        read = AsyncMock(side_effect=TimeoutError())
+        coordinator._modbus.async_read_microinverters = read
+
+        for _ in range(MI_MAX_FAILURES):
+            await coordinator._async_update_data()
+            now[0] += MI_SCAN_INTERVAL + 1
+        assert read.await_count == MI_MAX_FAILURES
+
+        # paused: a normal interval later it is not read again
+        await coordinator._async_update_data()
+        assert read.await_count == MI_MAX_FAILURES
+
+        # retried after MI_RETRY_AFTER, and back to normal once it works
+        now[0] += MI_RETRY_AFTER
+        read.side_effect = None
+        read.return_value = [parse_microinverter(_block())]
+        data = await coordinator._async_update_data()
+        assert read.await_count == MI_MAX_FAILURES + 1
+        assert len(data["microinverters"]) == 1
+        assert coordinator._mi_failures == 0
+
+
+class TestHoldLifetimeCounters:
+    def test_lower_or_missing_lifetime_values_are_held(self):
+        from custom_components.atmoce.coordinator import _hold_lifetime_counters
+
+        old = parse_microinverter(_block())
+        glitched = parse_microinverter(_block(values={**_REAL, 71: 0, 50: 0}))
+        glitched["channels"][1]["energy_total"] = None
+
+        held = _hold_lifetime_counters(glitched, [old])[0]
+        assert held["energy_total"] == pytest.approx(old["energy_total"])
+        assert held["channels"][0]["energy_total"] == pytest.approx(30.12)
+        assert held["channels"][1]["energy_total"] == pytest.approx(21.21)
+        # daily counters reset every night and are left alone
+        assert held["energy_daily"] == pytest.approx(0.27)
+
+    def test_higher_values_and_new_serials_pass_through(self):
+        from custom_components.atmoce.coordinator import _hold_lifetime_counters
+
+        old = parse_microinverter(_block())
+        newer = parse_microinverter(_block(values={**_REAL, 71: 6000}))
+        other = parse_microinverter(_block("ES267000002", values={**_REAL, 71: 5}))
+
+        held = _hold_lifetime_counters([newer, other], [old])
+        assert held[0]["energy_total"] == pytest.approx(60.0)
+        assert held[1]["energy_total"] == pytest.approx(0.05)
