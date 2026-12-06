@@ -1,7 +1,9 @@
 """Sensor entities for Atmoce Battery integration."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -18,6 +20,7 @@ from homeassistant.const import (
     UnitOfElectricPotential,
     UnitOfEnergy,
     UnitOfPower,
+    UnitOfReactivePower,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
@@ -33,6 +36,7 @@ from .coordinator import AtmoceCoordinator
 class AtmoceeSensorDescription(SensorEntityDescription):
     data_key: str
     value_map: dict[int, str] | None = None  # for status enums
+    value_fn: Callable[[Any], Any] | None = None  # for anything else to convert
 
 
 SENSOR_DESCRIPTIONS: tuple[AtmoceeSensorDescription, ...] = (
@@ -149,6 +153,17 @@ SENSOR_DESCRIPTIONS: tuple[AtmoceeSensorDescription, ...] = (
         suggested_display_precision=0,
     ),
     AtmoceeSensorDescription(
+        key="pv_reactive_power",
+        data_key="pv_reactive_power",
+        name="PV Reactive Power",
+        device_class=SensorDeviceClass.REACTIVE_POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfReactivePower.VOLT_AMPERE_REACTIVE,
+        suggested_display_precision=0,
+        # Few people need it, so it starts disabled.
+        entity_registry_enabled_default=False,
+    ),
+    AtmoceeSensorDescription(
         key="pv_energy_daily",
         data_key="pv_energy_daily",
         name="PV Energy Daily",
@@ -193,6 +208,17 @@ SENSOR_DESCRIPTIONS: tuple[AtmoceeSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfPower.WATT,
         suggested_display_precision=0,
+    ),
+    AtmoceeSensorDescription(
+        key="battery_reactive_power",
+        data_key="battery_reactive_power",
+        name="Battery Reactive Power",
+        device_class=SensorDeviceClass.REACTIVE_POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfReactivePower.VOLT_AMPERE_REACTIVE,
+        suggested_display_precision=0,
+        # Few people need it, so it starts disabled.
+        entity_registry_enabled_default=False,
     ),
     AtmoceeSensorDescription(
         key="battery_status",
@@ -286,6 +312,16 @@ SENSOR_DESCRIPTIONS: tuple[AtmoceeSensorDescription, ...] = (
         value_map={0: "normal", 1: "fault"},
     ),
     AtmoceeSensorDescription(
+        key="gateway_time",
+        data_key="gateway_time",
+        name="Gateway Time",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda raw: datetime.fromtimestamp(raw, UTC),
+    ),
+    AtmoceeSensorDescription(
         key="active_source",
         data_key="active_source",
         name="Active Data Source",
@@ -309,6 +345,9 @@ BATTERY_SENSOR_KEYS = frozenset(
     d.key for d in SENSOR_DESCRIPTIONS if d.key.startswith("battery_")
 ) | {"autonomy_hours"}
 
+# Protocol V1.6 only.
+V16_SENSOR_KEYS = frozenset({"gateway_time"})
+
 PHASE_SENSOR_KEYS = frozenset(
     {"grid_voltage_b", "grid_current_b", "grid_voltage_c", "grid_current_c"}
 )
@@ -325,6 +364,7 @@ async def async_setup_entry(
         for description in SENSOR_DESCRIPTIONS
         if (coordinator.has_battery or description.key not in BATTERY_SENSOR_KEYS)
         and (coordinator.three_phase or description.key not in PHASE_SENSOR_KEYS)
+        and (coordinator.has_v16_controls or description.key not in V16_SENSOR_KEYS)
     )
 
 
@@ -353,6 +393,8 @@ class AtmoceSensor(CoordinatorEntity[AtmoceCoordinator], SensorEntity):
         raw = self.coordinator.data.get(self.entity_description.data_key)
         if raw is None:
             return None
+        if self.entity_description.value_fn is not None:
+            return self.entity_description.value_fn(raw)
         value_map = self.entity_description.value_map
         if value_map and isinstance(raw, int):
             return value_map.get(raw, str(raw))

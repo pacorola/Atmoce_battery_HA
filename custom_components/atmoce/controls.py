@@ -9,9 +9,11 @@ from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPower, UnitOfTime
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
+    DOMAIN,
     END_OF_CHARGE_SOC_MAX,
     END_OF_CHARGE_SOC_MIN,
     END_OF_DISCHARGE_SOC_MAX,
@@ -24,6 +26,7 @@ from .const import (
     FORCED_MODE_DURATION,
     FORCED_MODE_NONE,
     FORCED_MODE_SOC,
+    GRID_LIMIT_MAX_KW,
     KEY_BATTERY_RESERVED_SOC,
     KEY_END_OF_CHARGE_SOC,
     KEY_END_OF_DISCHARGE_SOC,
@@ -36,6 +39,7 @@ from .const import (
     KEY_SELL_TO_GRID_POWER_MAX,
     KEY_SELL_TO_GRID_UP_SOC,
     KEY_WORK_MODE,
+    POWER_LIMIT_NONE,
     WORK_MODE_SELF_POWERED,
     WORK_MODE_TOU,
 )
@@ -240,6 +244,100 @@ class AtmoceDispatchPower(AtmoceNumber):
 
     async def _async_write(self, value: float) -> None:
         await self.coordinator.async_set_dispatch_power(int(value * 1000))
+
+
+class AtmocePowerLimit(AtmoceNumber):
+    """One of the V1.6 power limits (60318-60326), in kW.
+
+    The register's "no limit" (0xFFFFFFFF) is shown as the number's maximum,
+    and setting the maximum writes "no limit" back: at the rated power, or the
+    GRID_LIMIT_MAX_KW ceiling of the grid limits, the two mean the same.
+
+    The gateway takes these only while the battery is not self-managed (remote
+    control on, or a forced command other than "battery managed"). Rather than
+    grab remote control for a number, as AtmoceForcedParam explains, a write at
+    any other time is refused with a message. The number stays available so the
+    current value, and any limit still in force, can always be seen.
+    """
+
+    _attr_native_min_value = 0
+    _attr_native_step = 0.1
+    _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
+    _attr_icon = "mdi:speedometer"
+
+    @property
+    def native_max_value(self) -> float:
+        if self._key == "battery_charge_limit":
+            return self.coordinator.max_charge_kw
+        if self._key == "battery_discharge_limit":
+            return self.coordinator.max_discharge_kw
+        if self._key == "pv_power_limit":
+            return self.coordinator.data.get("pv_rated_power") or GRID_LIMIT_MAX_KW
+        return GRID_LIMIT_MAX_KW
+
+    @property
+    def native_value(self) -> float | None:
+        raw = self.coordinator.data.get(self._key)
+        if raw is None:
+            return None
+        return min(round(raw / 1000, 2), self.native_max_value)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        raw = self.coordinator.data.get(self._key)
+        return {"no_limit": raw == POWER_LIMIT_NONE if raw is not None else None}
+
+    async def _async_write(self, value: float) -> None:
+        data = self.coordinator.data
+        if data.get("comm_control_mode") != 1 and data.get("forced_cmd") in (
+            FORCED_CMD_AUTO,
+            None,
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="power_limit_needs_control",
+            )
+        watts = (
+            POWER_LIMIT_NONE
+            if value >= self.native_max_value
+            else int(round(value * 1000))
+        )
+        await self.coordinator.async_set_power_limit(self._key, watts)
+
+
+class AtmocePVFixedPower(AtmoceNumber):
+    """PV active power setpoint (60330), in kW. Remote control only.
+
+    Like the dispatch power, the gateway follows it only under remote control,
+    so it is offered only then. The register idles far above the rated power
+    (10 000 kW on a real MC100), so the value is shown capped at the rating.
+    """
+
+    _attr_native_min_value = 0
+    _attr_native_step = 0.1
+    _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
+    _attr_icon = "mdi:solar-power"
+
+    def __init__(self, coordinator: AtmoceCoordinator) -> None:
+        super().__init__(coordinator, "pv_fixed_power")
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.get("comm_control_mode") == 1
+
+    @property
+    def native_max_value(self) -> float:
+        return self.coordinator.data.get("pv_rated_power") or GRID_LIMIT_MAX_KW
+
+    @property
+    def native_value(self) -> float | None:
+        raw = self.coordinator.data.get("pv_fixed_power")
+        if raw is None:
+            return None
+        return min(round(raw / 1000, 2), self.native_max_value)
+
+    async def _async_write(self, value: float) -> None:
+        await self.coordinator.async_set_pv_fixed_power(int(round(value * 1000)))
 
 
 # ── Battery SOC limits (web portal login) ─────────────────────────────────────

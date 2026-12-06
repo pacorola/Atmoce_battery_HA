@@ -84,11 +84,13 @@ Entities are grouped by category on the device page. The operating controls sit 
 | `sensor.atmoce_ms_7k_u_electricity_sold_daily` | kWh | Exported today |
 | `sensor.atmoce_ms_7k_u_electricity_sold_total` | kWh | Exported, lifetime |
 | `sensor.atmoce_ms_7k_u_pv_power` | W | Solar generation now |
+| `sensor.atmoce_ms_7k_u_pv_reactive_power` | var | Reactive power of the microinverters, signed *(disabled by default)* |
 | `sensor.atmoce_ms_7k_u_pv_energy_daily` | kWh | Solar produced today |
 | `sensor.atmoce_ms_7k_u_pv_energy_total` | kWh | Solar produced, lifetime |
 | `sensor.atmoce_ms_7k_u_pv_self_consumption_rate` | % | Solar used on site (computed) |
 | `sensor.atmoce_ms_7k_u_battery_soc` | % | State of charge |
 | `sensor.atmoce_ms_7k_u_battery_power` | W | Signed: negative charges, positive discharges |
+| `sensor.atmoce_ms_7k_u_battery_reactive_power` | var | Reactive power of the battery, signed *(disabled by default)* |
 | `sensor.atmoce_ms_7k_u_battery_status` | — | `charging` / `discharging` / `idle` |
 | `sensor.atmoce_ms_7k_u_battery_running_status` | — | `idle` / `charging` / `discharging` / `shutdown` / `fault`: also reports batteries that are shut down or have an alarm *(gateway firmware 01.01.00.25+)* |
 | `sensor.atmoce_ms_7k_u_battery_operating_mode` | — | `self_consumption` / `tou` / `remote_control` |
@@ -99,6 +101,7 @@ Entities are grouped by category on the device page. The operating controls sit 
 | `sensor.atmoce_ms_7k_u_battery_discharged_total` | kWh | Discharged, lifetime |
 | `sensor.atmoce_ms_7k_u_battery_autonomy` | h | Hours left at current draw (computed) |
 | `sensor.atmoce_ms_7k_u_station_status` | — | `normal` / `fault` |
+| `sensor.atmoce_ms_7k_u_gateway_time` | — | The gateway's own clock, to spot drift *(diagnostic, disabled by default, protocol V1.6)* |
 | `sensor.atmoce_ms_7k_u_active_data_source` | — | `Modbus` / `Cloud` *(diagnostic)* |
 | `sensor.atmoce_ms_7k_u_connection_errors` | — | Cumulative Modbus failures *(diagnostic)* |
 | `binary_sensor.atmoce_ms_7k_u_battery_problem` | — | On if the battery looks stuck: charge pinned at zero while the panels produce *(diagnostic)* |
@@ -117,9 +120,26 @@ Entities are grouped by category on the device page. The operating controls sit 
 | `number.atmoce_ms_7k_u_forced_power` | Power to force with, up to the battery rating *(config)* |
 | `select.atmoce_ms_7k_u_forced_mode_type` | `target_soc` / `duration` / `soc_duration` / `no_limit` — which of the two above ends the forced command; `soc_duration` stops at whichever comes first, `no_limit` (protocol V1.6) ignores both and runs until you pick another command *(config)* |
 | `number.atmoce_ms_7k_u_dispatch_power` | Direct power setpoint in kW, negative to charge. Only available while remote control is on, since that is the only mode the battery follows it in *(config)* |
+| `number.atmoce_ms_7k_u_pv_power_setpoint` | Caps solar output at this many kW (register 60330). Like dispatch power, only available while remote control is on *(config, protocol V1.6)* |
 | `button.atmoce_ms_7k_u_reset_gateway` | Restart the gateway *(config)* |
 
 The three forced parameters are **arguments to the command, not controls of their own**. Setting one changes nothing on the battery: the value waits in Home Assistant and is written when you pick a forced command. So the order does not matter, and adjusting one never pulls a self-managing battery out of its mode.
+
+### Power limits (Modbus, protocol V1.6)
+
+Gateways on protocol V1.6 (firmware 01.01.00.29 or later) get five more numbers, in kW *(config)*:
+
+| Entity | Limits |
+|--------|--------|
+| `number.atmoce_ms_7k_u_battery_max_charge_power` | Battery charging power |
+| `number.atmoce_ms_7k_u_battery_max_discharge_power` | Battery discharging power |
+| `number.atmoce_ms_7k_u_pv_max_power` | Solar output |
+| `number.atmoce_ms_7k_u_grid_max_export_power` | Power sent to the grid (0 = zero export) |
+| `number.atmoce_ms_7k_u_grid_max_import_power` | Power drawn from the grid |
+
+- **The maximum means no limit.** The gateway stores "no limit" as a special value; Home Assistant shows it as the top of the range (the rated power, or 50 kW for the grid limits), and setting the top of the range writes "no limit" back. A `no_limit` attribute says which is which.
+- **They can only be changed while Home Assistant controls the battery:** remote control on, or a Battery Command other than `battery_managed`. That is the gateway's rule. At any other time the change is refused with a message, rather than taking remote control behind your back.
+- **Not tested on a real battery yet.** What has been checked: a real MC100 (firmware 01.01.00.30.06) reads "no limit" on all five. Two things are not known yet: whether a limit stays in force after control goes back to the battery, and whether the gateway accepts the change at all. If you try them, please report what you see in an issue.
 
 ### Battery limits and standing policy (atmocecloud.com login)
 

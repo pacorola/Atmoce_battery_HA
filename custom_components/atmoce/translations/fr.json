@@ -155,6 +155,9 @@
       "pv_power": {
         "name": "Puissance solaire"
       },
+      "pv_reactive_power": {
+        "name": "Puissance réactive PV"
+      },
       "pv_energy_daily": {
         "name": "Énergie solaire aujourd'hui"
       },
@@ -169,6 +172,9 @@
       },
       "battery_power": {
         "name": "Puissance de la batterie"
+      },
+      "battery_reactive_power": {
+        "name": "Puissance réactive de la batterie"
       },
       "battery_status": {
         "name": "État de la batterie"
@@ -199,6 +205,9 @@
       },
       "station_status": {
         "name": "État de l'installation"
+      },
+      "gateway_time": {
+        "name": "Heure de la passerelle"
       },
       "active_source": {
         "name": "Source de données active"
@@ -238,6 +247,49 @@
       },
       "battery_dispatch_power": {
         "name": "Puissance de consigne"
+      },
+      "battery_charge_limit": {
+        "name": "Puissance de charge maximale",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sans limite"
+          }
+        }
+      },
+      "battery_discharge_limit": {
+        "name": "Puissance de décharge maximale",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sans limite"
+          }
+        }
+      },
+      "pv_power_limit": {
+        "name": "Puissance PV maximale",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sans limite"
+          }
+        }
+      },
+      "grid_export_limit": {
+        "name": "Puissance d'injection maximale",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sans limite"
+          }
+        }
+      },
+      "grid_import_limit": {
+        "name": "Puissance de soutirage maximale",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sans limite"
+          }
+        }
+      },
+      "pv_fixed_power": {
+        "name": "Consigne de puissance PV"
       },
       "end_of_charge_soc": {
         "name": "Limite de charge"
@@ -292,6 +344,11 @@
           "time_of_use": "Tarification horaire (TOU)"
         }
       }
+    }
+  },
+  "exceptions": {
+    "power_limit_needs_control": {
+      "message": "Les limites de puissance ne peuvent être modifiées que lorsque Home Assistant contrôle la batterie. Activez d'abord le contrôle à distance ou choisissez dans « Commande de la batterie » une option autre que « Géré par la batterie »."
     }
   }
 }

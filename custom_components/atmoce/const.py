@@ -53,12 +53,17 @@ REG_PROTOCOL_VERSION          = (60026, "uint16", 1,     None,  "Protocol versio
 REG_PV_RATED_POWER            = (60027, "uint32", 0.001, "kW",  "Rated PV power (all MIs)")
 REG_BATTERY_RATED_POWER       = (60029, "uint32", 0.001, "kW",  "Rated battery power")
 REG_BATTERY_RATED_ENERGY      = (60031, "uint32", 0.001, "kWh", "Rated battery energy")
+# Clock (fw ≥ 01.01.00.28). 60062 is the UTC offset with the sign reversed: a
+# gateway in Spain (UTC+1) reads -3600, and 60064 = 60060 + 3600 there.
+REG_SYSTEM_TIME               = (60060, "uint32", 1,     "s",   "UTC time, Unix seconds")
 REG_STATION_STATUS            = (60066, "uint16", 1,     None,  "Power station status 0=Normal 1=Fault")
 REG_BATTERY_STATUS            = (60067, "uint16", 1,     None,  "Battery status 1=Chg 2=Dischg 99=Idle")
 REG_BATTERY_MODE              = (60068, "uint16", 1,     None,  "Operating mode 1=SelfUse 2=TOU 10=Remote")
 REG_PV_POWER                  = (60069, "uint32", 1,     "W",   "PV generation power")
 REG_BATTERY_POWER             = (60071, "int32",  1,     "W",   "Battery charge/discharge power")
 REG_GRID_POWER                = (60073, "int32",  1,     "W",   "Grid active power")
+REG_PV_REACTIVE_POWER         = (60075, "int32",  1,     "var", "PV reactive power")
+REG_BATTERY_REACTIVE_POWER    = (60077, "int32",  1,     "var", "Battery reactive power")
 REG_GRID_VOLTAGE              = (60089, "uint16", 0.1,   "V",   "Grid voltage (single-phase) / phase A")
 REG_GRID_CURRENT              = (60090, "int16",  0.01,  "A",   "Grid current (single-phase) / phase A")
 # Phases B and C (three-phase sites, e.g. MC100-T): 60091 voltage B, 60092
@@ -87,6 +92,10 @@ REG_BATTERY_MAX_DISCHARGE     = (60202, "uint32", 0.01,  "kW",  "Max discharging
 
 # REG_GRID_STATUS exists from this REG_PROTOCOL_VERSION on (V1.5)
 GRID_STATUS_MIN_PROTOCOL = 0x0105
+# The power limits (60318-60326), PV setpoint (60330) and system time (60060)
+# are read from V1.6 on. The spec gates them on firmware 01.01.00.28/29, which a
+# V1.6 gateway already has; a gateway that still fails the read gets None.
+POWER_LIMITS_MIN_PROTOCOL = 0x0106
 
 # Writable registers
 REG_COMM_CONTROL_MODE         = (60301, "uint16", 1,     None,  "0=Local 1=Remote")
@@ -98,6 +107,12 @@ REG_FORCED_TARGET_SOC         = (60312, "uint16", 1,     "%",   "Forced charge/d
 REG_FORCED_DURATION           = (60313, "uint16", 1,     "min", "Forced charge/discharge duration [0,1440]")
 REG_FORCED_POWER              = (60314, "uint32", 0.001, "kW",  "Forced charge/discharge power")
 REG_DISPATCH_POWER            = (60316, "int32",  1,     "W",   "<0=charge >0=discharge")
+# Five U32 limits in W, 0xFFFFFFFF = no limit (V1.6). Writable only while
+# 60301 is 1 or 60310 is not 2, i.e. while the battery is not self-managed.
+REG_POWER_LIMITS              = (60318, "block10", 1,    "W",   "Charge/discharge/PV/export/import limits")
+# PV active power setpoint (V1.6, needs 60301 = 1). 60332 is not used: the spec
+# says it is the same as 60316, which the dispatch power number already drives.
+REG_PV_FIXED_POWER            = (60330, "uint32", 1,     "W",   "PV active power setpoint")
 REG_RESET                     = (60400, "uint16", 1,     None,  "Write 0 to reset gateway")
 
 # ── Battery SOC limits (web portal / private API) ────────────────────────────
@@ -169,6 +184,19 @@ FORCED_CMD_STANDBY = 99   # neither charges nor discharges
 # V1.6 also lists 4 (self-consumption), but it is not offered: on a real MC100
 # (firmware 01.01.00.30.06, self-consumption mode) writing 4 made the gateway
 # drop remote control and reset 60310 to 2 by itself, i.e. "battery managed".
+
+# Power limits, in register order from REG_POWER_LIMITS. Battery ones first.
+POWER_LIMIT_KEYS = (
+    "battery_charge_limit",
+    "battery_discharge_limit",
+    "pv_power_limit",
+    "grid_export_limit",
+    "grid_import_limit",
+)
+POWER_LIMIT_NONE = 0xFFFFFFFF
+# The grid limits have no rated power to top out at, so their number entities
+# stop here, and this value, like each rated maximum, means "no limit".
+GRID_LIMIT_MAX_KW = 50.0
 
 FORCED_MODE_SOC      = 0
 FORCED_MODE_DURATION = 1

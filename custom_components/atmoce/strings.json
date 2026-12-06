@@ -155,6 +155,9 @@
       "pv_power": {
         "name": "PV Power"
       },
+      "pv_reactive_power": {
+        "name": "PV Reactive Power"
+      },
       "pv_energy_daily": {
         "name": "PV Energy Daily"
       },
@@ -169,6 +172,9 @@
       },
       "battery_power": {
         "name": "Battery Power"
+      },
+      "battery_reactive_power": {
+        "name": "Battery Reactive Power"
       },
       "battery_status": {
         "name": "Battery Status"
@@ -199,6 +205,9 @@
       },
       "station_status": {
         "name": "Station Status"
+      },
+      "gateway_time": {
+        "name": "Gateway Time"
       },
       "active_source": {
         "name": "Active Data Source"
@@ -238,6 +247,49 @@
       },
       "battery_dispatch_power": {
         "name": "Dispatch Power"
+      },
+      "battery_charge_limit": {
+        "name": "Battery Max Charge Power",
+        "state_attributes": {
+          "no_limit": {
+            "name": "No limit"
+          }
+        }
+      },
+      "battery_discharge_limit": {
+        "name": "Battery Max Discharge Power",
+        "state_attributes": {
+          "no_limit": {
+            "name": "No limit"
+          }
+        }
+      },
+      "pv_power_limit": {
+        "name": "PV Max Power",
+        "state_attributes": {
+          "no_limit": {
+            "name": "No limit"
+          }
+        }
+      },
+      "grid_export_limit": {
+        "name": "Grid Max Export Power",
+        "state_attributes": {
+          "no_limit": {
+            "name": "No limit"
+          }
+        }
+      },
+      "grid_import_limit": {
+        "name": "Grid Max Import Power",
+        "state_attributes": {
+          "no_limit": {
+            "name": "No limit"
+          }
+        }
+      },
+      "pv_fixed_power": {
+        "name": "PV Power Setpoint"
       },
       "end_of_charge_soc": {
         "name": "Charge Limit SOC"
@@ -292,6 +344,11 @@
           "time_of_use": "Time of use"
         }
       }
+    }
+  },
+  "exceptions": {
+    "power_limit_needs_control": {
+      "message": "Power limits can only be changed while Home Assistant controls the battery. Turn on remote control or pick a Battery Command other than \"Battery managed\" first."
     }
   }
 }

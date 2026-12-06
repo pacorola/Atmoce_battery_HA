@@ -13,6 +13,8 @@ from custom_components.atmoce.controls import (
     AtmoceGridChargeCutoffSOC,
     AtmoceGridChargePower,
     AtmoceGridChargeSwitch,
+    AtmocePowerLimit,
+    AtmocePVFixedPower,
     AtmoceRemoteControlSwitch,
     AtmoceResetButton,
     AtmoceSellToGridPower,
@@ -546,3 +548,118 @@ class TestResetButton:
         entity = _make_entity(AtmoceResetButton, coord)
         await entity.async_press()
         coord.async_reset_gateway.assert_awaited_once()
+
+
+
+# ── Protocol V1.6 power limits and PV setpoint ────────────────────────────────
+
+def _limit(key: str, data: dict) -> AtmocePowerLimit:
+    coord = _make_coordinator(data)
+    coord.async_set_power_limit = AsyncMock()
+    entity = _make_entity(AtmocePowerLimit, coord)
+    entity._key = key
+    return entity
+
+
+class TestPowerLimit:
+    # What a real MC100 reads in local control: no limit anywhere
+    NO_LIMIT = 0xFFFFFFFF
+
+    @pytest.mark.parametrize(
+        ("key", "data", "maximum"),
+        [
+            ("battery_charge_limit", {}, 3.75),
+            ("battery_discharge_limit", {}, 4.5),
+            ("pv_power_limit", {"pv_rated_power": 3.2}, 3.2),
+            ("grid_export_limit", {}, 50.0),
+            ("grid_import_limit", {}, 50.0),
+        ],
+    )
+    def test_no_limit_shows_as_the_maximum(self, key, data, maximum):
+        entity = _limit(key, {**data, key: self.NO_LIMIT})
+        assert entity.native_max_value == maximum
+        assert entity.native_value == maximum
+        assert entity.extra_state_attributes == {"no_limit": True}
+
+    def test_a_limit_reads_in_kw(self):
+        entity = _limit("grid_export_limit", {"grid_export_limit": 1500})
+        assert entity.native_value == 1.5
+        assert entity.extra_state_attributes == {"no_limit": False}
+
+    def test_unread_is_unknown(self):
+        entity = _limit("grid_export_limit", {})
+        assert entity.native_value is None
+        assert entity.extra_state_attributes == {"no_limit": None}
+
+    @pytest.mark.asyncio
+    async def test_writes_watts_under_remote_control(self):
+        entity = _limit("battery_discharge_limit", {"comm_control_mode": 1, "forced_cmd": 2})
+        await entity.async_set_native_value(2.5)
+        entity.coordinator.async_set_power_limit.assert_awaited_once_with(
+            "battery_discharge_limit", 2500
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_maximum_writes_no_limit(self):
+        entity = _limit("grid_import_limit", {"comm_control_mode": 1})
+        await entity.async_set_native_value(50.0)
+        entity.coordinator.async_set_power_limit.assert_awaited_once_with(
+            "grid_import_limit", self.NO_LIMIT
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_forced_command_is_enough(self):
+        # Spec: writable while 60301 is 1 or 60310 is not 2
+        entity = _limit(
+            "grid_export_limit", {"comm_control_mode": 0, "forced_cmd": FORCED_CMD_STANDBY}
+        )
+        await entity.async_set_native_value(0)
+        entity.coordinator.async_set_power_limit.assert_awaited_once_with("grid_export_limit", 0)
+
+    @pytest.mark.asyncio
+    async def test_self_managed_battery_refuses_without_writing(self):
+        from homeassistant.exceptions import ServiceValidationError
+
+        entity = _limit(
+            "grid_export_limit", {"comm_control_mode": 0, "forced_cmd": FORCED_CMD_AUTO}
+        )
+        with pytest.raises(ServiceValidationError):
+            await entity.async_set_native_value(1.0)
+        entity.coordinator.async_set_power_limit.assert_not_awaited()
+
+    def test_refusal_message_is_translated(self):
+        import json
+        import pathlib
+
+        base = pathlib.Path(__file__).parent.parent / "custom_components" / "atmoce"
+        for name in (
+            "strings.json",
+            "translations/en.json",
+            "translations/es.json",
+            "translations/fr.json",
+        ):
+            data = json.loads((base / name).read_text(encoding="utf-8"))
+            assert data["exceptions"]["power_limit_needs_control"]["message"], name
+
+
+class TestPVFixedPower:
+    def _entity(self, data: dict) -> AtmocePVFixedPower:
+        coord = _make_coordinator({"pv_rated_power": 3.2, **data})
+        coord.async_set_pv_fixed_power = AsyncMock()
+        entity = _make_entity(AtmocePVFixedPower, coord)
+        entity._key = "pv_fixed_power"
+        return entity
+
+    def test_only_available_under_remote_control(self):
+        assert not self._entity({"comm_control_mode": 0}).available
+        assert self._entity({"comm_control_mode": 1}).available
+
+    def test_idle_value_is_capped_at_the_rating(self):
+        # A real MC100 reads 10 000 000 W here when nothing is set
+        assert self._entity({"pv_fixed_power": 10_000_000}).native_value == 3.2
+
+    @pytest.mark.asyncio
+    async def test_writes_watts(self):
+        entity = self._entity({"comm_control_mode": 1})
+        await entity.async_set_native_value(1.2)
+        entity.coordinator.async_set_pv_fixed_power.assert_awaited_once_with(1200)

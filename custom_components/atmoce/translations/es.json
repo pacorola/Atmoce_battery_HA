@@ -155,6 +155,9 @@
       "pv_power": {
         "name": "Potencia solar"
       },
+      "pv_reactive_power": {
+        "name": "Potencia reactiva FV"
+      },
       "pv_energy_daily": {
         "name": "Energía solar hoy"
       },
@@ -169,6 +172,9 @@
       },
       "battery_power": {
         "name": "Potencia de la batería"
+      },
+      "battery_reactive_power": {
+        "name": "Potencia reactiva de la batería"
       },
       "battery_status": {
         "name": "Estado de la batería"
@@ -199,6 +205,9 @@
       },
       "station_status": {
         "name": "Estado de la instalación"
+      },
+      "gateway_time": {
+        "name": "Hora de la pasarela"
       },
       "active_source": {
         "name": "Fuente de datos activa"
@@ -238,6 +247,49 @@
       },
       "battery_dispatch_power": {
         "name": "Potencia de despacho"
+      },
+      "battery_charge_limit": {
+        "name": "Potencia máxima de carga",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sin límite"
+          }
+        }
+      },
+      "battery_discharge_limit": {
+        "name": "Potencia máxima de descarga",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sin límite"
+          }
+        }
+      },
+      "pv_power_limit": {
+        "name": "Potencia máxima FV",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sin límite"
+          }
+        }
+      },
+      "grid_export_limit": {
+        "name": "Potencia máxima de vertido a red",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sin límite"
+          }
+        }
+      },
+      "grid_import_limit": {
+        "name": "Potencia máxima de consumo de red",
+        "state_attributes": {
+          "no_limit": {
+            "name": "Sin límite"
+          }
+        }
+      },
+      "pv_fixed_power": {
+        "name": "Consigna de potencia FV"
       },
       "end_of_charge_soc": {
         "name": "Límite de carga"
@@ -292,6 +344,11 @@
           "time_of_use": "Tiempo de uso (TOU)"
         }
       }
+    }
+  },
+  "exceptions": {
+    "power_limit_needs_control": {
+      "message": "Los límites de potencia solo se pueden cambiar mientras Home Assistant controla la batería. Activa antes el control remoto o elige en «Comando de batería» una opción distinta de «Administrado por batería»."
     }
   }
 }
