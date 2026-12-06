@@ -87,5 +87,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload when options change."""
+    """Reload when the entry changes: options, reconfigure or a new host.
+
+    This listener is the only thing that reloads the entry. The config flows
+    just update it, because Home Assistant 2026.12 refuses a reloading flow
+    method (async_update_reload_and_abort) on an entry with an update listener.
+    """
     await hass.config_entries.async_reload(entry.entry_id)

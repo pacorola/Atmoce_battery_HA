@@ -35,6 +35,7 @@ from .const import (
     REG_BATTERY_MODE,
     REG_BATTERY_POWER,
     REG_BATTERY_RATED_ENERGY,
+    REG_BATTERY_RUNNING_STATUS,
     REG_BATTERY_SOC,
     REG_BATTERY_STATUS,
     REG_COMM_CONTROL_MODE,
@@ -50,6 +51,7 @@ from .const import (
     REG_GRID_CURRENT,
     REG_GRID_ENERGY_DAILY,
     REG_GRID_ENERGY_TOTAL,
+    REG_GRID_PHASE_BC,
     REG_GRID_POWER,
     REG_GRID_STATUS,
     REG_GRID_VOLTAGE,
@@ -161,10 +163,21 @@ class AtmoceModbusClient:
         # Protocol version, read once per connection: it only changes with a
         # firmware update, and that reboots the gateway and forces a reconnect.
         self._protocol_version: int | None = None
+        # Whether the grid has phases B and C, decided by the first read on each
+        # connection: True once phase B or C shows a voltage, False when both
+        # read zero or the read fails (older firmware may let an unknown address
+        # time out, and that must not repeat on every poll).
+        self._three_phase: bool | None = None
+
+    @property
+    def three_phase(self) -> bool | None:
+        """Whether the grid is three-phase (None until the first read)."""
+        return self._three_phase
 
     # ── Connection ────────────────────────────────────────────────────────────
     async def async_connect(self) -> None:
         self._protocol_version = None
+        self._three_phase = None
         self._client = AsyncModbusTcpClient(
             self._host,
             port=self._port,
@@ -269,6 +282,7 @@ class AtmoceModbusClient:
         # Grid
         await safe("grid_voltage",      self._read_uint16(REG_GRID_VOLTAGE[0]))
         await safe("grid_current",      self._read_int16(REG_GRID_CURRENT[0]))
+        await self._read_phases_b_c(data)
         await safe("grid_power",        self._read_int32(REG_GRID_POWER[0]))
         await safe("grid_energy_daily", self._read_uint32(REG_GRID_ENERGY_DAILY[0]))
         await safe("grid_energy_total", self._read_uint64(REG_GRID_ENERGY_TOTAL[0]))
@@ -315,8 +329,13 @@ class AtmoceModbusClient:
         # as the poll interval, so grid status is only read where the protocol has it.
         if (data["protocol_version"] or 0) >= GRID_STATUS_MIN_PROTOCOL:
             await safe("grid_status", self._read_uint16(REG_GRID_STATUS[0]))
+            await safe(
+                "battery_running_status",
+                self._read_uint16(REG_BATTERY_RUNNING_STATUS[0]),
+            )
         else:
             data["grid_status"] = None
+            data["battery_running_status"] = None
 
         # Apply scales
         def scale(key: str, factor: float) -> None:
@@ -325,6 +344,10 @@ class AtmoceModbusClient:
 
         scale("grid_voltage",             0.1)
         scale("grid_current",             0.01)
+        scale("grid_voltage_b",           0.1)
+        scale("grid_current_b",           0.01)
+        scale("grid_voltage_c",           0.1)
+        scale("grid_current_c",           0.01)
         scale("grid_energy_daily",        0.01)
         scale("grid_energy_total",        0.01)
         scale("elec_sales_daily",         0.01)
@@ -355,6 +378,34 @@ class AtmoceModbusClient:
             parsed["index"] = index
             result.append(parsed)
         return result
+
+    async def _read_phases_b_c(self, data: dict[str, Any]) -> None:
+        """Read phases B and C into data (raw values, scaled by the caller).
+
+        Single-phase sites (and firmware without these registers) get None,
+        and the registers are not read again until the next connection.
+        """
+        keys = ("grid_voltage_b", "grid_current_b", "grid_voltage_c", "grid_current_c")
+        for key in keys:
+            data[key] = None
+        if self._three_phase is False:
+            return
+        try:
+            regs = await self._read_holding(REG_GRID_PHASE_BC[0], 4)
+        except (ModbusException, ConnectionError, OSError) as exc:
+            _LOGGER.debug("Phase B/C read failed: %s", exc)
+            if self._three_phase is None:
+                self._three_phase = False
+            return
+        voltage_b, current_b, voltage_c, current_c = regs[:4]
+        if self._three_phase is None:
+            self._three_phase = bool(voltage_b or voltage_c)
+            if not self._three_phase:
+                return
+        data["grid_voltage_b"] = voltage_b
+        data["grid_current_b"] = struct.unpack(">h", struct.pack(">H", current_b))[0]
+        data["grid_voltage_c"] = voltage_c
+        data["grid_current_c"] = struct.unpack(">h", struct.pack(">H", current_c))[0]
 
     # ── Write commands ─────────────────────────────────────────────────────────
     async def async_set_remote_control(self, enabled: bool) -> None:

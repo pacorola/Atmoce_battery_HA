@@ -68,6 +68,14 @@ class TestAtmoceSensorNativeValue:
         sensor = self._make_sensor("battery_mode", {"battery_mode": 10})
         assert sensor.native_value == "remote_control"
 
+    @pytest.mark.parametrize(
+        "raw, expected",
+        [(0, "idle"), (1, "charging"), (2, "discharging"), (3, "shutdown"), (4, "fault")],
+    )
+    def test_battery_running_status(self, raw, expected):
+        sensor = self._make_sensor("battery_running_status", {"battery_running_status": raw})
+        assert sensor.native_value == expected
+
     def test_station_status_normal(self):
         sensor = self._make_sensor("station_status", {"station_status": 0})
         assert sensor.native_value == "normal"
@@ -95,8 +103,8 @@ class TestSensorDescriptions:
         assert len(keys) == len(set(keys)), "Duplicate sensor keys found"
 
     def test_expected_sensor_count(self):
-        # 24 sensors defined in SENSOR_DESCRIPTIONS
-        assert len(SENSOR_DESCRIPTIONS) == 24
+        # 29 sensors defined in SENSOR_DESCRIPTIONS (4 of them three-phase only)
+        assert len(SENSOR_DESCRIPTIONS) == 29
 
 
 class TestDeviceInfo:
@@ -113,11 +121,12 @@ class TestGatewayWithoutBattery:
     """A gateway set up with zero batteries gets no battery entities."""
 
     @staticmethod
-    async def _setup(has_battery: bool) -> list:
+    async def _setup(has_battery: bool, three_phase: bool = True) -> list:
         from custom_components.atmoce.sensor import async_setup_entry
 
         coord = _make_coordinator({})
         coord.has_battery = has_battery
+        coord.three_phase = three_phase
         hass = MagicMock()
         hass.data = {DOMAIN: {"entry": coord}}
         entry = MagicMock()
@@ -137,3 +146,12 @@ class TestGatewayWithoutBattery:
     async def test_with_a_battery_everything_is_there(self):
         keys = await self._setup(has_battery=True)
         assert len(keys) == len(SENSOR_DESCRIPTIONS)
+
+    @pytest.mark.asyncio
+    async def test_single_phase_has_no_phase_b_c_sensors(self):
+        from custom_components.atmoce.sensor import PHASE_SENSOR_KEYS
+
+        keys = await self._setup(has_battery=True, three_phase=False)
+        assert not PHASE_SENSOR_KEYS & set(keys)
+        assert {"grid_voltage", "grid_current"} <= set(keys)   # phase A stays
+        assert len(keys) == len(SENSOR_DESCRIPTIONS) - len(PHASE_SENSOR_KEYS)

@@ -74,8 +74,10 @@ Entities are grouped by category on the device page. The operating controls sit 
 
 | Entity | Unit | Description |
 |--------|------|-------------|
-| `sensor.atmoce_ms_7k_u_grid_voltage` | V | Grid voltage |
-| `sensor.atmoce_ms_7k_u_grid_current` | A | Grid current (signed) |
+| `sensor.atmoce_ms_7k_u_grid_voltage` | V | Grid voltage (phase A on three-phase sites) |
+| `sensor.atmoce_ms_7k_u_grid_current` | A | Grid current, signed (phase A on three-phase sites) |
+| `sensor.atmoce_ms_7k_u_grid_voltage_phase_b` / `_phase_c` | V | Grid voltage on phases B and C *(three-phase sites only)* |
+| `sensor.atmoce_ms_7k_u_grid_current_phase_b` / `_phase_c` | A | Grid current on phases B and C, signed *(three-phase sites only)* |
 | `sensor.atmoce_ms_7k_u_grid_power` | W | Grid active power (positive = importing) |
 | `sensor.atmoce_ms_7k_u_grid_energy_daily` | kWh | Imported today |
 | `sensor.atmoce_ms_7k_u_grid_energy_total` | kWh | Imported, lifetime |
@@ -88,6 +90,7 @@ Entities are grouped by category on the device page. The operating controls sit 
 | `sensor.atmoce_ms_7k_u_battery_soc` | % | State of charge |
 | `sensor.atmoce_ms_7k_u_battery_power` | W | Signed: negative charges, positive discharges |
 | `sensor.atmoce_ms_7k_u_battery_status` | — | `charging` / `discharging` / `idle` |
+| `sensor.atmoce_ms_7k_u_battery_running_status` | — | `idle` / `charging` / `discharging` / `shutdown` / `fault`: also reports batteries that are shut down or have an alarm *(gateway firmware 01.01.00.25+)* |
 | `sensor.atmoce_ms_7k_u_battery_operating_mode` | — | `self_consumption` / `tou` / `remote_control` |
 | `sensor.atmoce_ms_7k_u_battery_dispatch_power` | W | Dispatch setpoint readback |
 | `sensor.atmoce_ms_7k_u_battery_charged_daily` | kWh | Charged today |

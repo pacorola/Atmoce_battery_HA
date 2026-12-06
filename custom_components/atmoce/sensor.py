@@ -58,6 +58,44 @@ SENSOR_DESCRIPTIONS: tuple[AtmoceeSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         suggested_display_precision=2,
     ),
+    # Phases B and C, created only on three-phase sites (see PHASE_SENSOR_KEYS).
+    # grid_voltage / grid_current above are phase A there.
+    AtmoceeSensorDescription(
+        key="grid_voltage_b",
+        data_key="grid_voltage_b",
+        name="Grid Voltage Phase B",
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        suggested_display_precision=1,
+    ),
+    AtmoceeSensorDescription(
+        key="grid_current_b",
+        data_key="grid_current_b",
+        name="Grid Current Phase B",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        suggested_display_precision=2,
+    ),
+    AtmoceeSensorDescription(
+        key="grid_voltage_c",
+        data_key="grid_voltage_c",
+        name="Grid Voltage Phase C",
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        suggested_display_precision=1,
+    ),
+    AtmoceeSensorDescription(
+        key="grid_current_c",
+        data_key="grid_current_c",
+        name="Grid Current Phase C",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        suggested_display_precision=2,
+    ),
     AtmoceeSensorDescription(
         key="grid_power",
         data_key="grid_power",
@@ -166,6 +204,21 @@ SENSOR_DESCRIPTIONS: tuple[AtmoceeSensorDescription, ...] = (
         icon="mdi:battery-charging",
         value_map={1: "charging", 2: "discharging", 99: "idle"},
     ),
+    # 60098 (protocol V1.5+): like battery_status, but it also tells a battery
+    # that is shut down or has an alarm from one that is merely idle.
+    AtmoceeSensorDescription(
+        key="battery_running_status",
+        data_key="battery_running_status",
+        name="Battery Running Status",
+        icon="mdi:battery-heart-variant",
+        value_map={
+            0: "idle",
+            1: "charging",
+            2: "discharging",
+            3: "shutdown",
+            4: "fault",
+        },
+    ),
     AtmoceeSensorDescription(
         key="battery_mode",
         data_key="battery_mode",
@@ -259,6 +312,10 @@ BATTERY_SENSOR_KEYS = frozenset(
     d.key for d in SENSOR_DESCRIPTIONS if d.key.startswith("battery_")
 ) | {"autonomy_hours"}
 
+PHASE_SENSOR_KEYS = frozenset(
+    {"grid_voltage_b", "grid_current_b", "grid_voltage_c", "grid_current_c"}
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -269,7 +326,8 @@ async def async_setup_entry(
     async_add_entities(
         AtmoceSensor(coordinator, description)
         for description in SENSOR_DESCRIPTIONS
-        if coordinator.has_battery or description.key not in BATTERY_SENSOR_KEYS
+        if (coordinator.has_battery or description.key not in BATTERY_SENSOR_KEYS)
+        and (coordinator.three_phase or description.key not in PHASE_SENSOR_KEYS)
     )
 
     # Microinverters: one device each, added as the gateway reports them (a

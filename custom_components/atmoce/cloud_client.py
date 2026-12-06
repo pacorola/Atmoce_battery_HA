@@ -101,7 +101,12 @@ class AtmoceCloudClient:
             # Fields not available from Cloud
             "grid_voltage": None,
             "grid_current": None,
+            "grid_voltage_b": None,
+            "grid_current_b": None,
+            "grid_voltage_c": None,
+            "grid_current_c": None,
             "battery_dispatch_power": None,
+            "battery_running_status": None,
             "comm_control_mode": None,
             "forced_cmd": None,
             "forced_mode": None,

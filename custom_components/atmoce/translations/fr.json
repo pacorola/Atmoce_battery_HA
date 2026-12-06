@@ -125,6 +125,18 @@
       "grid_current": {
         "name": "Courant du réseau"
       },
+      "grid_voltage_b": {
+        "name": "Tension du réseau phase B"
+      },
+      "grid_current_b": {
+        "name": "Courant du réseau phase B"
+      },
+      "grid_voltage_c": {
+        "name": "Tension du réseau phase C"
+      },
+      "grid_current_c": {
+        "name": "Courant du réseau phase C"
+      },
       "grid_power": {
         "name": "Puissance du réseau"
       },
@@ -160,6 +172,9 @@
       },
       "battery_status": {
         "name": "État de la batterie"
+      },
+      "battery_running_status": {
+        "name": "État de fonctionnement de la batterie"
       },
       "battery_mode": {
         "name": "Mode de fonctionnement"

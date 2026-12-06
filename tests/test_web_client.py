@@ -170,6 +170,51 @@ class TestChangeModel:
         assert body["workModel"] == "1"
 
     @pytest.mark.asyncio
+    async def test_unsupported_silent_mode_is_not_sent(self):
+        """Issue #10: a gateway without silent mode refuses any save carrying it.
+
+        The real station reports silentMode true with supportSilentMode false,
+        and the portal answers every such save with code 7389.
+        """
+        client = AtmoceWebClient("e", "p")
+        client._token = "T"
+        model = {
+            "stationId": 16078, "workModel": 1, "backupSoc": 45,
+            "commBreakProtectionList": [{"protectType": 0, "commBreakProtection": False}],
+            "freqShiftLightCtrlEn": 0, "freqShiftLightCtrlStopSoc": 90,
+            "supportSilentMode": False, "silentMode": True,
+        }
+        session = _session([
+            _resp({"success": True, "data": model}),
+            _resp({"success": True, "data": 16078}),
+        ])
+
+        with patch("aiohttp.ClientSession", return_value=session):
+            await client.async_change_model(16078, {"backupSoc": 50})
+
+        body = session.post.call_args_list[1].kwargs["json"]
+        assert "silentMode" not in body
+        # Only that field goes: the rest is still echoed back.
+        assert set(body) == set(model) - {"silentMode"}
+        assert body["backupSoc"] == 50
+
+    @pytest.mark.asyncio
+    async def test_supported_silent_mode_is_echoed(self):
+        client = AtmoceWebClient("e", "p")
+        client._token = "T"
+        model = {"workModel": 1, "supportSilentMode": True, "silentMode": True}
+        session = _session([
+            _resp({"success": True, "data": model}),
+            _resp({"success": True, "data": 16078}),
+        ])
+
+        with patch("aiohttp.ClientSession", return_value=session):
+            await client.async_change_model(16078, {"backupSoc": 50})
+
+        body = session.post.call_args_list[1].kwargs["json"]
+        assert body["silentMode"] is True
+
+    @pytest.mark.asyncio
     async def test_change_model_raises_on_failure(self):
         client = AtmoceWebClient("e", "p")
         client._token = "T"

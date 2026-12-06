@@ -59,10 +59,19 @@ REG_BATTERY_MODE              = (60068, "uint16", 1,     None,  "Operating mode 
 REG_PV_POWER                  = (60069, "uint32", 1,     "W",   "PV generation power")
 REG_BATTERY_POWER             = (60071, "int32",  1,     "W",   "Battery charge/discharge power")
 REG_GRID_POWER                = (60073, "int32",  1,     "W",   "Grid active power")
-REG_GRID_VOLTAGE              = (60089, "uint16", 0.1,   "V",   "Grid voltage (single-phase)")
-REG_GRID_CURRENT              = (60090, "int16",  0.01,  "A",   "Grid current (single-phase)")
+REG_GRID_VOLTAGE              = (60089, "uint16", 0.1,   "V",   "Grid voltage (single-phase) / phase A")
+REG_GRID_CURRENT              = (60090, "int16",  0.01,  "A",   "Grid current (single-phase) / phase A")
+# Phases B and C (three-phase sites, e.g. MC100-T): 60091 voltage B, 60092
+# current B, 60093 voltage C, 60094 current C, same types and scales as phase A.
+# A single-phase gateway reads them back as zeros (checked on an MC100,
+# firmware 01.01.00.30.06), so they are read as one block of four.
+REG_GRID_PHASE_BC             = (60091, "block4", 1,     None,  "Grid voltage/current, phases B and C")
 REG_BATTERY_SOC               = (60095, "uint16", 1,     "%",   "Battery SOC")
 REG_GRID_STATUS               = (60096, "uint16", 1,     None,  "Grid status 0=OnGrid 1=OffGrid (protocol V1.5+)")
+# Added in the same revision as 60096 (gateway firmware 01.01.00.25+), so it is
+# gated on the same protocol version. Unlike 60067 it also reports batteries
+# that are shut down or have an active alarm.
+REG_BATTERY_RUNNING_STATUS    = (60098, "uint16", 1,     None,  "0=Idle 1=Charging 2=Discharging 3=Shutdown 4=Faulty (protocol V1.5+)")
 REG_PV_ENERGY_TOTAL           = (60160, "uint64", 0.01,  "kWh", "Cumulative PV generation")
 REG_PV_ENERGY_DAILY           = (60164, "uint32", 0.01,  "kWh", "Daily PV generation")
 REG_BATTERY_CHARGED_TOTAL     = (60166, "uint64", 0.01,  "kWh", "Cumulative battery charged")

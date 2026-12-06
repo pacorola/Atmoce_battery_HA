@@ -288,10 +288,17 @@ class TestReconfigure:
         entry.data = entry_data
         flow._get_reconfigure_entry = MagicMock(return_value=entry)
         flow.async_show_form = MagicMock(return_value={"type": "form"})
+        flow.async_abort = MagicMock(return_value={"type": "abort"})
         flow.async_update_reload_and_abort = MagicMock(
-            return_value={"type": "abort"}
+            side_effect=AssertionError("reconfigure must not reload itself")
         )
         return flow, entry
+
+    @staticmethod
+    def _saved(flow):
+        """The data the flow wrote to the entry."""
+        _, kwargs = flow.hass.config_entries.async_update_entry.call_args
+        return kwargs["data"]
 
     @pytest.mark.asyncio
     async def test_submitting_rewrites_the_specs(self):
@@ -306,10 +313,10 @@ class TestReconfigure:
             CONF_BATTERY_COUNT: 2,
         })
 
-        _, kwargs = flow.async_update_reload_and_abort.call_args
-        assert kwargs["data_updates"][CONF_CAPACITY_KWH] == 14.0
-        assert kwargs["data_updates"][CONF_CHARGE_KW] == 7.5
-        assert kwargs["data_updates"][CONF_BATTERY_COUNT] == 2
+        data = self._saved(flow)
+        assert data[CONF_CAPACITY_KWH] == 14.0
+        assert data[CONF_CHARGE_KW] == 7.5
+        assert data[CONF_BATTERY_COUNT] == 2
 
     @pytest.mark.asyncio
     async def test_form_prefills_the_stored_count(self):
@@ -352,9 +359,9 @@ class TestReconfigure:
 
         await flow.async_step_reconfigure({CONF_BATTERY_COUNT: 2})
 
-        _, kwargs = flow.async_update_reload_and_abort.call_args
-        assert kwargs["data_updates"][CONF_BATTERY_MODEL] == "MS-14K-U"
-        assert kwargs["data_updates"][CONF_CAPACITY_KWH] == 14.0
+        data = self._saved(flow)
+        assert data[CONF_BATTERY_MODEL] == "MS-14K-U"
+        assert data[CONF_CAPACITY_KWH] == 14.0
 
     @pytest.mark.asyncio
     async def test_growing_a_14k_stack_switches_to_units(self):
@@ -366,9 +373,9 @@ class TestReconfigure:
 
         await flow.async_step_reconfigure({CONF_BATTERY_COUNT: 3})
 
-        _, kwargs = flow.async_update_reload_and_abort.call_args
-        assert kwargs["data_updates"][CONF_BATTERY_MODEL] == "MS-7K-U"
-        assert kwargs["data_updates"][CONF_CAPACITY_KWH] == 21.0
+        data = self._saved(flow)
+        assert data[CONF_BATTERY_MODEL] == "MS-7K-U"
+        assert data[CONF_CAPACITY_KWH] == 21.0
 
     @pytest.mark.asyncio
     async def test_manual_entry_does_not_break_the_form(self):
@@ -382,6 +389,57 @@ class TestReconfigure:
             str(k): k.default() for k in kwargs["data_schema"].schema
         }
         assert defaults[CONF_BATTERY_COUNT] == 1
+
+    @pytest.mark.asyncio
+    async def test_submitting_updates_without_reloading(self):
+        """The update listener reloads the entry; the flow must not as well.
+
+        HA 2026.12 refuses a reloading flow method on an entry that has an
+        update listener, and doing both reloads twice.
+        """
+        flow, entry = self._make_flow({
+            CONF_HOST: "192.168.1.100",
+            CONF_BATTERY_MODEL: "MS-7K-U",
+            CONF_BATTERY_COUNT: 1,
+        })
+
+        await flow.async_step_reconfigure({CONF_BATTERY_COUNT: 2})
+
+        flow.hass.config_entries.async_update_entry.assert_called_once()
+        args, _ = flow.hass.config_entries.async_update_entry.call_args
+        assert args[0] is entry
+        assert self._saved(flow)[CONF_HOST] == "192.168.1.100"   # rest kept
+        flow.hass.config_entries.async_reload.assert_not_called()
+        flow.async_abort.assert_called_once_with(reason="reconfigure_successful")
+
+
+class TestReauth:
+    @pytest.mark.asyncio
+    async def test_new_host_updates_without_reloading(self):
+        flow = AtmoceConfigFlow()
+        flow.hass = MagicMock()
+        flow.hass.config_entries.async_reload = AsyncMock()
+        entry = MagicMock()
+        entry.data = {CONF_HOST: "192.168.1.100", CONF_PORT: 502, CONF_SLAVE: 1}
+        flow.hass.config_entries.async_get_entry = MagicMock(return_value=entry)
+        flow.context = {"entry_id": "abc"}
+        flow.async_abort = MagicMock(return_value={"type": "abort"})
+
+        with patch(
+            "custom_components.atmoce.config_flow.AtmoceModbusClient"
+        ) as mock_client_cls:
+            mock_client = MagicMock()
+            mock_client.async_connect = AsyncMock()
+            mock_client.async_close = AsyncMock()
+            mock_client_cls.return_value = mock_client
+
+            await flow.async_step_reauth_confirm({CONF_HOST: "192.168.1.50", CONF_PORT: 502})
+
+        _, kwargs = flow.hass.config_entries.async_update_entry.call_args
+        assert kwargs["data"][CONF_HOST] == "192.168.1.50"
+        assert kwargs["data"][CONF_SLAVE] == 1
+        flow.hass.config_entries.async_reload.assert_not_called()
+        flow.async_abort.assert_called_once_with(reason="reauth_successful")
 
 
 class TestGatewayStepConnectivity:
