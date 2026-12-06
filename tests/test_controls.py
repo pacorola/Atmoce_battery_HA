@@ -25,7 +25,6 @@ from custom_components.atmoce.const import (
     FORCED_CMD_AUTO,
     FORCED_CMD_CHARGE,
     FORCED_CMD_DISCHARGE,
-    FORCED_CMD_SELF_CONSUMPTION,
     FORCED_CMD_STANDBY,
     FORCED_MODE_BOTH,
     FORCED_MODE_DURATION,
@@ -232,13 +231,9 @@ class TestForcedParamsAreStaged:
 
         coord.async_apply_staged_params.assert_not_awaited()
 
-    @pytest.mark.parametrize(
-        ("option", "cmd"),
-        [("self_consumption", FORCED_CMD_SELF_CONSUMPTION), ("standby", FORCED_CMD_STANDBY)],
-    )
     @pytest.mark.asyncio
-    async def test_v16_commands_take_control_without_the_forced_params(self, option, cmd):
-        """Self-consumption and standby are Modbus commands with no SOC/duration/power."""
+    async def test_standby_takes_control_without_the_forced_params(self):
+        """Standby is a Modbus command with no SOC/duration/power."""
         coord = _make_coordinator({"forced_cmd": FORCED_CMD_AUTO})
         entity = _make_entity(AtmoceForcedCommandSelect, coord)
 
@@ -250,9 +245,9 @@ class TestForcedParamsAreStaged:
             side_effect=lambda v: calls.append(("cmd", v))
         )
 
-        await entity.async_select_option(option)
+        await entity.async_select_option("standby")
 
-        assert calls == [("remote", True), ("cmd", cmd)]
+        assert calls == [("remote", True), ("cmd", FORCED_CMD_STANDBY)]
         coord.async_apply_staged_params.assert_not_awaited()
 
 
@@ -261,7 +256,6 @@ class TestV16Options:
         ("raw", "option"),
         [
             (FORCED_CMD_CHARGE, "forced_charge"),
-            (FORCED_CMD_SELF_CONSUMPTION, "self_consumption"),
             (FORCED_CMD_STANDBY, "standby"),
         ],
     )

@@ -19,7 +19,6 @@ from .const import (
     FORCED_CMD_AUTO,
     FORCED_CMD_CHARGE,
     FORCED_CMD_DISCHARGE,
-    FORCED_CMD_SELF_CONSUMPTION,
     FORCED_CMD_STANDBY,
     FORCED_MODE_BOTH,
     FORCED_MODE_DURATION,
@@ -424,9 +423,8 @@ class AtmoceForcedCommandSelect(CoordinatorEntity[AtmoceCoordinator], SelectEnti
         FORCED_CMD_CHARGE:    "forced_charge",
         FORCED_CMD_DISCHARGE: "forced_discharge",
         FORCED_CMD_AUTO:      "battery_managed",
-        # Protocol V1.6. Untested on older gateways, which may refuse them.
-        FORCED_CMD_SELF_CONSUMPTION: "self_consumption",
-        FORCED_CMD_STANDBY:          "standby",
+        # Protocol V1.6. Untested on older gateways, which may refuse it.
+        FORCED_CMD_STANDBY:   "standby",
     }
     _OPTION_TO_CMD: ClassVar[dict[str, int]] = {
         v: k for k, v in _CMD_TO_OPTION.items()
@@ -459,8 +457,8 @@ class AtmoceForcedCommandSelect(CoordinatorEntity[AtmoceCoordinator], SelectEnti
             await self.coordinator.async_set_forced_command(cmd)
             await self.coordinator.async_set_remote_control(False)
         elif cmd not in self._USES_FORCED_PARAMS:
-            # Self-consumption and standby are Modbus commands too, so they need
-            # remote control, but they take no target SOC, duration or power:
+            # Standby is a Modbus command too, so it needs remote control, but
+            # it takes no target SOC, duration or power:
             # the staged parameters stay staged for the next forced charge or
             # discharge.
             await self.coordinator.async_set_remote_control(True)

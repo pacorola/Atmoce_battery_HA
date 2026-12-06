@@ -110,7 +110,7 @@ Entities are grouped by category on the device page. The operating controls sit 
 
 | Entity | Description |
 |--------|-------------|
-| `select.atmoce_ms_7k_u_battery_command` | `forced_charge` / `forced_discharge` / `battery_managed` / `self_consumption` / `standby`. Picking a forced option takes remote control and applies the parameters below; `battery_managed` exits forced mode and hands control back. `self_consumption` and `standby` (gateway protocol V1.6) also take remote control but use none of the parameters: the battery runs self-consumption under Home Assistant's control, or neither charges nor discharges |
+| `select.atmoce_ms_7k_u_battery_command` | `forced_charge` / `forced_discharge` / `battery_managed` / `standby`. Picking a forced option takes remote control and applies the parameters below; `battery_managed` exits forced mode and hands control back. `standby` (gateway protocol V1.6) also takes remote control but uses none of the parameters: the battery neither charges nor discharges until you pick another option. The V1.6 self-consumption command (4) is not offered: on a single-phase MC100 (firmware 01.01.00.30.06) the gateway answered it by leaving remote control on its own, the same as `battery_managed` |
 | `switch.atmoce_ms_7k_u_remote_control` | Whether the battery obeys Modbus at all. The command select turns it on and off for you; set it by hand only to use dispatch power |
 | `number.atmoce_ms_7k_u_forced_target_soc` | Charge or discharge until this SOC *(config)* |
 | `number.atmoce_ms_7k_u_forced_duration` | Run for this many minutes, 0–1440 *(config)* |
@@ -150,7 +150,7 @@ The value of a select is a slug; the label you see is translated. Automations mu
 
 | Select | Values |
 |--------|--------|
-| `battery_command` | `forced_charge`, `forced_discharge`, `battery_managed`, `self_consumption`, `standby` |
+| `battery_command` | `forced_charge`, `forced_discharge`, `battery_managed`, `standby` |
 | `forced_mode_type` | `target_soc`, `duration`, `soc_duration`, `no_limit` |
 | `self_managed_mode` | `self_powered`, `time_of_use` |
 

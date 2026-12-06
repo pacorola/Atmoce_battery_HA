@@ -163,10 +163,12 @@ WEB_REFRESH_SECONDS = 15 * 60
 FORCED_CMD_CHARGE    = 0
 FORCED_CMD_DISCHARGE = 1
 FORCED_CMD_AUTO      = 2   # "Administrado por batería"
-# Added to 60310 in protocol V1.6. Both are Modbus commands, so they hold only
-# under remote control, unlike FORCED_CMD_AUTO, which hands control back.
-FORCED_CMD_SELF_CONSUMPTION = 4
-FORCED_CMD_STANDBY          = 99   # neither charges nor discharges
+# Added to 60310 in protocol V1.6. A Modbus command, so it holds only under
+# remote control, unlike FORCED_CMD_AUTO, which hands control back.
+FORCED_CMD_STANDBY = 99   # neither charges nor discharges
+# V1.6 also lists 4 (self-consumption), but it is not offered: on a real MC100
+# (firmware 01.01.00.30.06, self-consumption mode) writing 4 made the gateway
+# drop remote control and reset 60310 to 2 by itself, i.e. "battery managed".
 
 FORCED_MODE_SOC      = 0
 FORCED_MODE_DURATION = 1

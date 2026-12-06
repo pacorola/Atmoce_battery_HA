@@ -273,7 +273,6 @@
           "forced_charge": "Forced charge",
           "forced_discharge": "Forced discharge",
           "battery_managed": "Battery managed",
-          "self_consumption": "Self-consumption (Home Assistant)",
           "standby": "Standby"
         }
       },
