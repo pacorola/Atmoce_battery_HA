@@ -191,7 +191,7 @@ class TestHoldLifetimeCounters:
         glitched = parse_microinverter(_block(values={**_REAL, 71: 0, 50: 0}))
         glitched["channels"][1]["energy_total"] = None
 
-        held = _hold_lifetime_counters(glitched, [old])[0]
+        held = _hold_lifetime_counters([glitched], [old])[0]
         assert held["energy_total"] == pytest.approx(old["energy_total"])
         assert held["channels"][0]["energy_total"] == pytest.approx(30.12)
         assert held["channels"][1]["energy_total"] == pytest.approx(21.21)
