@@ -1,5 +1,6 @@
 """Tests for Modbus register parsing helpers and the fetch-all grid status gating."""
 import struct
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from pymodbus.exceptions import ModbusException
@@ -108,7 +109,9 @@ class _FakeRegisters:
         self.reads.append(address)
         if address not in self.regs:
             raise ModbusException(f"unknown address {address}")
-        return [self.regs[address]] + [0] * (count - 1)
+        return [self.regs[address]] + [
+            self.regs.get(address + i, 0) for i in range(1, count)
+        ]
 
 
 def _client(regs: dict[int, int]):
@@ -178,3 +181,64 @@ class TestProtocolVersionCache:
         data = await client.async_fetch_all()
         assert fake.reads.count(60026) == 2
         assert data["grid_status"] == 1
+
+
+class TestPhasesBC:
+    """Phases B and C (60091-60094) are read only on three-phase grids."""
+
+    @pytest.mark.asyncio
+    async def test_three_phase_values_are_scaled_and_signed(self):
+        # 231.2 V / -5.16 A on B, 229.8 V / 3.07 A on C
+        client, _ = _client({**_BASE, 60091: 2312, 60092: 0x10000 - 516,
+                             60093: 2298, 60094: 307})
+        data = await client.async_fetch_all()
+        assert client.three_phase is True
+        assert data["grid_voltage_b"] == pytest.approx(231.2)
+        assert data["grid_current_b"] == pytest.approx(-5.16)
+        assert data["grid_voltage_c"] == pytest.approx(229.8)
+        assert data["grid_current_c"] == pytest.approx(3.07)
+
+    @pytest.mark.asyncio
+    async def test_single_phase_reads_zero_once_then_stops(self):
+        # What a real single-phase MC100 (firmware 01.01.00.30.06) returns
+        client, fake = _client({**_BASE, 60089: 2277, 60090: 516, 60091: 0})
+        data = await client.async_fetch_all()
+        await client.async_fetch_all()
+        assert client.three_phase is False
+        assert fake.reads.count(60091) == 1
+        assert data["grid_voltage_b"] is None
+        assert data["grid_current_c"] is None
+        assert data["grid_voltage"] == pytest.approx(227.7)   # phase A untouched
+
+    @pytest.mark.asyncio
+    async def test_failed_first_read_counts_as_single_phase(self):
+        client, fake = _client(_BASE)          # 60091 unknown: read fails
+        data = await client.async_fetch_all()
+        await client.async_fetch_all()
+        assert client.three_phase is False
+        assert fake.reads.count(60091) == 1
+        assert data["grid_voltage_b"] is None
+        assert data["station_status"] == 0   # the rest still read
+
+    @pytest.mark.asyncio
+    async def test_three_phase_keeps_reading_and_survives_a_failure(self):
+        client, fake = _client({**_BASE, 60091: 2312, 60093: 2298})
+        await client.async_fetch_all()
+        del fake.regs[60091]
+        data = await client.async_fetch_all()
+        assert client.three_phase is True
+        assert fake.reads.count(60091) == 2
+        assert data["grid_voltage_b"] is None
+
+    @pytest.mark.asyncio
+    async def test_reconnect_decides_again(self):
+        client, fake = _client({**_BASE, 60091: 0})
+        await client.async_fetch_all()
+        assert client.three_phase is False
+        with patch(
+            "custom_components.atmoce.modbus_client.AsyncModbusTcpClient"
+        ) as mock_cls:
+            mock_cls.return_value.connect = AsyncMock(return_value=True)
+            await client.async_connect()
+        client._read_holding = fake.read_holding
+        assert client.three_phase is None

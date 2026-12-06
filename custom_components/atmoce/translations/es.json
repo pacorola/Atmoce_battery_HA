@@ -125,6 +125,18 @@
       "grid_current": {
         "name": "Corriente de red"
       },
+      "grid_voltage_b": {
+        "name": "Tensión de red fase B"
+      },
+      "grid_current_b": {
+        "name": "Corriente de red fase B"
+      },
+      "grid_voltage_c": {
+        "name": "Tensión de red fase C"
+      },
+      "grid_current_c": {
+        "name": "Corriente de red fase C"
+      },
       "grid_power": {
         "name": "Potencia de red"
       },

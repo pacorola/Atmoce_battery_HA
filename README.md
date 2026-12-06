@@ -74,8 +74,10 @@ Entities are grouped by category on the device page. The operating controls sit 
 
 | Entity | Unit | Description |
 |--------|------|-------------|
-| `sensor.atmoce_ms_7k_u_grid_voltage` | V | Grid voltage |
-| `sensor.atmoce_ms_7k_u_grid_current` | A | Grid current (signed) |
+| `sensor.atmoce_ms_7k_u_grid_voltage` | V | Grid voltage (phase A on three-phase sites) |
+| `sensor.atmoce_ms_7k_u_grid_current` | A | Grid current, signed (phase A on three-phase sites) |
+| `sensor.atmoce_ms_7k_u_grid_voltage_phase_b` / `_phase_c` | V | Grid voltage on phases B and C *(three-phase sites only)* |
+| `sensor.atmoce_ms_7k_u_grid_current_phase_b` / `_phase_c` | A | Grid current on phases B and C, signed *(three-phase sites only)* |
 | `sensor.atmoce_ms_7k_u_grid_power` | W | Grid active power (positive = importing) |
 | `sensor.atmoce_ms_7k_u_grid_energy_daily` | kWh | Imported today |
 | `sensor.atmoce_ms_7k_u_grid_energy_total` | kWh | Imported, lifetime |

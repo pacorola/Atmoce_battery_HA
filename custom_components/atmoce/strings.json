@@ -125,6 +125,18 @@
       "grid_current": {
         "name": "Grid Current"
       },
+      "grid_voltage_b": {
+        "name": "Grid Voltage Phase B"
+      },
+      "grid_current_b": {
+        "name": "Grid Current Phase B"
+      },
+      "grid_voltage_c": {
+        "name": "Grid Voltage Phase C"
+      },
+      "grid_current_c": {
+        "name": "Grid Current Phase C"
+      },
       "grid_power": {
         "name": "Grid Power"
       },

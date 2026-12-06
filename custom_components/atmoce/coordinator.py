@@ -196,6 +196,11 @@ class AtmoceCoordinator(DataUpdateCoordinator):
         return self._cloud_enabled
 
     @property
+    def three_phase(self) -> bool:
+        """Whether the gateway reports a voltage on grid phases B or C."""
+        return bool(self._modbus.three_phase)
+
+    @property
     def has_battery(self) -> bool:
         """False for a gateway set up with zero batteries (solar only)."""
         return self.battery_count > 0
