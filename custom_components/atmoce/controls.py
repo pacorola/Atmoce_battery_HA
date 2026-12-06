@@ -300,7 +300,7 @@ class AtmocePowerLimit(AtmoceNumber):
         watts = (
             POWER_LIMIT_NONE
             if value >= self.native_max_value
-            else int(round(value * 1000))
+            else round(value * 1000)
         )
         await self.coordinator.async_set_power_limit(self._key, watts)
 
@@ -337,7 +337,7 @@ class AtmocePVFixedPower(AtmoceNumber):
         return min(round(raw / 1000, 2), self.native_max_value)
 
     async def _async_write(self, value: float) -> None:
-        await self.coordinator.async_set_pv_fixed_power(int(round(value * 1000)))
+        await self.coordinator.async_set_pv_fixed_power(round(value * 1000))
 
 
 # ── Battery SOC limits (web portal login) ─────────────────────────────────────
