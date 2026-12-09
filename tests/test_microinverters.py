@@ -150,8 +150,57 @@ class TestCoordinatorRefresh:
         coordinator._modbus.async_read_microinverters = AsyncMock(
             side_effect=ModbusException("timeout"))
         data = await coordinator._async_update_data()   # due, but fails
-        assert data["microinverters"] == first           # previous values kept
+        kept = data["microinverters"][0]
+        assert kept["serial_number"] == first[0]["serial_number"]
+        assert kept["energy_total"] == first[0]["energy_total"]  # counters kept
+        assert kept["ac_power"] is None                  # live values blanked
         assert data["active_source"] == "Modbus"         # main poll unaffected
+
+    @pytest.mark.asyncio
+    async def test_failure_blanks_live_values_and_keeps_counters(self, coordinator):
+        from unittest.mock import AsyncMock
+
+        from custom_components.atmoce.const import MI_SCAN_INTERVAL
+
+        now = [0.0]
+        coordinator.hass.loop.time = lambda: now[0]
+        coordinator.firmware_version = "01.02.00.01.17"  # skip identity reads
+        coordinator._modbus.async_fetch_all = AsyncMock(return_value={})
+        coordinator._modbus.async_read_microinverters = AsyncMock(
+            return_value=[parse_microinverter(_block())])
+        await coordinator._async_update_data()
+
+        now[0] += MI_SCAN_INTERVAL + 1
+        coordinator._modbus.async_read_microinverters = AsyncMock(
+            side_effect=TimeoutError())
+        mi = (await coordinator._async_update_data())["microinverters"][0]
+        assert mi["ac_power"] is None
+        assert mi["temperature"] is None
+        assert mi["channels"][0]["power"] is None
+        assert mi["energy_total"] == pytest.approx(51.33)
+        assert mi["channels"][0]["energy_total"] == pytest.approx(30.12)
+        assert mi["energy_daily"] == pytest.approx(0.27)
+
+    @pytest.mark.asyncio
+    async def test_no_pause_once_the_blocks_have_been_read(self, coordinator):
+        """A gateway reboot must not freeze the microinverters for an hour."""
+        from unittest.mock import AsyncMock
+
+        from custom_components.atmoce.const import MI_MAX_FAILURES, MI_SCAN_INTERVAL
+
+        now = [0.0]
+        coordinator.hass.loop.time = lambda: now[0]
+        coordinator.firmware_version = "01.02.00.01.17"  # skip identity reads
+        coordinator._modbus.async_fetch_all = AsyncMock(return_value={})
+        read = AsyncMock(return_value=[parse_microinverter(_block())])
+        coordinator._modbus.async_read_microinverters = read
+        await coordinator._async_update_data()
+
+        read.side_effect = TimeoutError()
+        for _ in range(MI_MAX_FAILURES + 2):
+            now[0] += MI_SCAN_INTERVAL + 1
+            await coordinator._async_update_data()
+        assert read.await_count == 1 + MI_MAX_FAILURES + 2
 
     @pytest.mark.asyncio
     async def test_paused_after_repeated_failures(self, coordinator):
@@ -214,3 +263,48 @@ class TestHoldLifetimeCounters:
         held = _hold_lifetime_counters([newer, other], [old])
         assert held[0]["energy_total"] == pytest.approx(60.0)
         assert held[1]["energy_total"] == pytest.approx(0.05)
+
+
+class TestLifetimeJumps:
+    """A rise beyond the rated power needs a second read to be believed."""
+
+    @staticmethod
+    def _with_total(value: int):
+        return parse_microinverter(_block(values={**_REAL, 71: value}))
+
+    def test_a_plausible_rise_passes(self):
+        from custom_components.atmoce.coordinator import _hold_lifetime_counters
+
+        # 1000 W rated, 60 s: up to 0.025 kWh with the margin; this is 0.01
+        held = _hold_lifetime_counters([self._with_total(5134)], [self._with_total(5133)], 60, {})
+        assert held[0]["energy_total"] == pytest.approx(51.34)
+
+    def test_a_one_off_spike_is_dropped(self):
+        from custom_components.atmoce.coordinator import _hold_lifetime_counters
+
+        pending: dict = {}
+        old = self._with_total(5133)
+        spike = _hold_lifetime_counters([self._with_total(900000)], [old], 60, pending)[0]
+        assert spike["energy_total"] == pytest.approx(51.33)
+        after = _hold_lifetime_counters([self._with_total(5134)], [spike], 60, pending)[0]
+        assert after["energy_total"] == pytest.approx(51.34)
+        assert pending == {}
+
+    def test_a_real_jump_is_confirmed_by_the_next_read(self):
+        from custom_components.atmoce.coordinator import _hold_lifetime_counters
+
+        # e.g. the gateway came back after hours offline in daylight
+        pending: dict = {}
+        old = self._with_total(5133)
+        first = _hold_lifetime_counters([self._with_total(5500)], [old], 60, pending)[0]
+        assert first["energy_total"] == pytest.approx(51.33)
+        second = _hold_lifetime_counters([self._with_total(5501)], [first], 60, pending)[0]
+        assert second["energy_total"] == pytest.approx(55.01)
+
+    def test_without_rated_power_any_rise_passes(self):
+        from custom_components.atmoce.coordinator import _hold_lifetime_counters
+
+        old = parse_microinverter(_block(values={**_REAL, 28: 0xFFFF}))
+        new = parse_microinverter(_block(values={**_REAL, 28: 0xFFFF, 71: 900000}))
+        held = _hold_lifetime_counters([new], [old], 60, {})
+        assert held[0]["energy_total"] == pytest.approx(9000.0)

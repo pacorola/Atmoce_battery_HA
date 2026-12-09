@@ -26,6 +26,7 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -375,6 +376,20 @@ async def async_setup_entry(
     # Serial number -> how many of its panels already have entities, so a
     # microinverter first read with no panels gets them on a later read.
     known: dict[str, int] = {}
+    gateway: dict[str, str] = {}
+
+    def _gateway_device_id() -> str:
+        """The gateway's device registry id, which each microinverter hangs off.
+
+        Looked up (or created, as the gateway entities would) on first use,
+        since via_device_id needs the registry id, not the identifiers.
+        """
+        if "id" not in gateway:
+            gateway["id"] = dr.async_get(hass).async_get_or_create(
+                config_entry_id=entry.entry_id,
+                identifiers={(DOMAIN, coordinator.serial_number)},
+            ).id
+        return gateway["id"]
 
     @callback
     def _add_new_microinverters() -> None:
@@ -384,12 +399,16 @@ async def async_setup_entry(
             if serial not in known:
                 known[serial] = 0
                 new_entities.extend(
-                    AtmoceMicroinverterSensor(coordinator, serial, description, None)
+                    AtmoceMicroinverterSensor(
+                        coordinator, serial, description, None, _gateway_device_id()
+                    )
                     for description in MI_SENSOR_DESCRIPTIONS
                 )
             for channel in range(known[serial], len(mi["channels"])):
                 new_entities.extend(
-                    AtmoceMicroinverterSensor(coordinator, serial, description, channel)
+                    AtmoceMicroinverterSensor(
+                        coordinator, serial, description, channel, _gateway_device_id()
+                    )
                     for description in MI_CHANNEL_SENSOR_DESCRIPTIONS
                 )
             known[serial] = max(known[serial], len(mi["channels"]))
@@ -558,6 +577,7 @@ class AtmoceMicroinverterSensor(CoordinatorEntity[AtmoceCoordinator], SensorEnti
         serial: str,
         description: AtmoceMicroinverterSensorDescription,
         channel: int | None,
+        gateway_device_id: str,
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
@@ -578,7 +598,7 @@ class AtmoceMicroinverterSensor(CoordinatorEntity[AtmoceCoordinator], SensorEnti
             model=f"Microinverter {channels}-in-1" if channels else "Microinverter",
             serial_number=serial,
             sw_version=mi.get("firmware") or None,
-            via_device=(DOMAIN, coordinator.serial_number),
+            via_device_id=gateway_device_id,
         )
 
     @property

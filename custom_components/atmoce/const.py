@@ -108,9 +108,19 @@ MI_MAX_COUNT     = 50            # safety cap on the scan
 MI_SCAN_INTERVAL = 60            # seconds; the gateway refreshes these slowly
 # A gateway without these blocks may not answer at all, and every read would
 # then hold the poll for the Modbus timeout. After MI_MAX_FAILURES failed
-# reads in a row they are only retried every MI_RETRY_AFTER seconds.
+# reads in a row they are only retried every MI_RETRY_AFTER seconds, but only
+# while they have never been read since start-up: a gateway that has them and
+# drops out for a while (reboot, Wi-Fi) keeps being retried every minute.
 MI_MAX_FAILURES  = 3
 MI_RETRY_AFTER   = 3600          # seconds
+# Values that describe this moment rather than a total. A failed read blanks
+# them instead of showing the last ones as if they were current.
+MI_LIVE_KEYS         = ("ac_power", "ac_voltage", "ac_frequency", "temperature")
+MI_CHANNEL_LIVE_KEYS = ("power", "dc_voltage", "dc_current")
+# A lifetime counter rising faster than the rated power allows (with this
+# margin) is held until the next read confirms it, so a single corrupted high
+# reading cannot become the new floor of a total_increasing counter.
+MI_JUMP_MARGIN   = 1.5
 MI_OFF_SN        = (1, 6)        # STR, 12 chars, e.g. "ES26721C4D3"
 MI_OFF_FW        = (12, 7)       # STR, e.g. "01.02.00.00.17"
 MI_OFF_RATED_POWER = 28          # U16, W
