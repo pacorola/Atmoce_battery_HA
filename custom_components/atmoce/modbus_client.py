@@ -14,6 +14,7 @@ from .const import (
     MI_CHANNELS,
     MI_MAX_COUNT,
     MI_NOT_AVAILABLE,
+    MI_NOT_AVAILABLE_I16,
     MI_OFF_AC_FREQUENCY,
     MI_OFF_AC_POWER,
     MI_OFF_AC_VOLTAGE,
@@ -120,7 +121,7 @@ def parse_microinverter(regs: list[int]) -> dict[str, Any] | None:
 
     def i16(offset: int, factor: float = 1) -> float | int | None:
         raw = regs[offset]
-        if raw == MI_NOT_AVAILABLE:
+        if raw in (MI_NOT_AVAILABLE, MI_NOT_AVAILABLE_I16):
             return None
         value = struct.unpack(">h", struct.pack(">H", raw))[0]
         return round(value * factor, 3) if factor != 1 else value

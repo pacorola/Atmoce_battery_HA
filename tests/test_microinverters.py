@@ -78,6 +78,12 @@ class TestParseMicroinverter:
         mi = parse_microinverter(_block(values={**_REAL, 82: 0x10000 - 25}))
         assert mi["temperature"] == pytest.approx(-2.5)
 
+    def test_temperature_not_available_at_night(self):
+        # Seen on a real gateway: 0x7FFF all night, while the microinverter
+        # sleeps; it must not show up as 3276.7 °C
+        mi = parse_microinverter(_block(values={**_REAL, 82: 0x7FFF}))
+        assert mi["temperature"] is None
+
 
 class _FakeBlocks:
     def __init__(self, blocks: list[list[int]], fail_at: int | None = None):

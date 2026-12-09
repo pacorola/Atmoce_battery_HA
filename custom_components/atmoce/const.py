@@ -129,6 +129,9 @@ MI_CHANNELS = (
     {"power": 57, "energy_total": 59, "energy_daily": 61, "dc_voltage": 85, "dc_current": 86},
 )
 MI_NOT_AVAILABLE = 0xFFFF        # unused inputs read back as 65535
+# Signed values (temperature) read back as 0x7FFF at night, while the
+# microinverter is asleep (3276.7 °C once scaled).
+MI_NOT_AVAILABLE_I16 = 0x7FFF
 
 # REG_GRID_STATUS exists from this REG_PROTOCOL_VERSION on (V1.5)
 GRID_STATUS_MIN_PROTOCOL = 0x0105
