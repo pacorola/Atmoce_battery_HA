@@ -19,9 +19,12 @@ from .const import (
     FORCED_CMD_AUTO,
     FORCED_CMD_CHARGE,
     FORCED_CMD_DISCHARGE,
+    FORCED_CMD_STANDBY,
     FORCED_MODE_BOTH,
     FORCED_MODE_DURATION,
+    FORCED_MODE_NONE,
     FORCED_MODE_SOC,
+    GRID_LIMIT_MAX_KW,
     KEY_BATTERY_RESERVED_SOC,
     KEY_END_OF_CHARGE_SOC,
     KEY_END_OF_DISCHARGE_SOC,
@@ -34,6 +37,7 @@ from .const import (
     KEY_SELL_TO_GRID_POWER_MAX,
     KEY_SELL_TO_GRID_UP_SOC,
     KEY_WORK_MODE,
+    POWER_LIMIT_NONE,
     WORK_MODE_SELF_POWERED,
     WORK_MODE_TOU,
 )
@@ -240,6 +244,108 @@ class AtmoceDispatchPower(AtmoceNumber):
         await self.coordinator.async_set_dispatch_power(int(value * 1000))
 
 
+class AtmocePowerLimit(AtmoceNumber):
+    """One of the V1.6 power limits (60318-60326), in kW.
+
+    The register's "no limit" (0xFFFFFFFF) is shown as the number's maximum,
+    and setting the maximum writes "no limit" back: at the rated power, or the
+    GRID_LIMIT_MAX_KW ceiling of the grid limits, the two mean the same.
+
+    The gateway takes these only while the battery is not self-managed (remote
+    control on, or a forced command other than "battery managed"), yet keeps
+    them after control goes back: on a real MC100 a 3 kW charge limit set in
+    standby was still in 60318 once the battery was self-managing again. So a
+    limit has to be changeable at any time, or one could never be lifted. When
+    the battery is self-managed, the write briefly takes control (standby, the
+    tested way in), writes, and hands control back the way "battery managed"
+    does, even if the write fails.
+    """
+
+    _attr_native_min_value = 0
+    _attr_native_step = 0.1
+    _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
+    _attr_icon = "mdi:speedometer"
+
+    @property
+    def native_max_value(self) -> float:
+        if self._key == "battery_charge_limit":
+            return self.coordinator.max_charge_kw
+        if self._key == "battery_discharge_limit":
+            return self.coordinator.max_discharge_kw
+        if self._key == "pv_power_limit":
+            # Some gateways report 0 here (a real MC100 does), so fall back.
+            return self.coordinator.data.get("pv_rated_power") or GRID_LIMIT_MAX_KW
+        return GRID_LIMIT_MAX_KW
+
+    @property
+    def native_value(self) -> float | None:
+        raw = self.coordinator.data.get(self._key)
+        if raw is None:
+            return None
+        return min(round(raw / 1000, 2), self.native_max_value)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        raw = self.coordinator.data.get(self._key)
+        return {"no_limit": raw == POWER_LIMIT_NONE if raw is not None else None}
+
+    async def _async_write(self, value: float) -> None:
+        watts = (
+            POWER_LIMIT_NONE
+            if value >= self.native_max_value
+            else round(value * 1000)
+        )
+        data = self.coordinator.data
+        if data.get("comm_control_mode") == 1 or data.get("forced_cmd") not in (
+            FORCED_CMD_AUTO,
+            None,
+        ):
+            await self.coordinator.async_set_power_limit(self._key, watts)
+            return
+        await self.coordinator.async_set_remote_control(True)
+        try:
+            await self.coordinator.async_set_forced_command(FORCED_CMD_STANDBY)
+            await self.coordinator.async_set_power_limit(self._key, watts)
+        finally:
+            await self.coordinator.async_set_forced_command(FORCED_CMD_AUTO)
+            await self.coordinator.async_set_remote_control(False)
+
+
+class AtmocePVFixedPower(AtmoceNumber):
+    """PV active power setpoint (60330), in kW. Remote control only.
+
+    Like the dispatch power, the gateway follows it only under remote control,
+    so it is offered only then. The register idles far above the rated power
+    (10 000 kW on a real MC100), so the value is shown capped at the rating.
+    """
+
+    _attr_native_min_value = 0
+    _attr_native_step = 0.1
+    _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
+    _attr_icon = "mdi:solar-power"
+
+    def __init__(self, coordinator: AtmoceCoordinator) -> None:
+        super().__init__(coordinator, "pv_fixed_power")
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.get("comm_control_mode") == 1
+
+    @property
+    def native_max_value(self) -> float:
+        return self.coordinator.data.get("pv_rated_power") or GRID_LIMIT_MAX_KW
+
+    @property
+    def native_value(self) -> float | None:
+        raw = self.coordinator.data.get("pv_fixed_power")
+        if raw is None:
+            return None
+        return min(round(raw / 1000, 2), self.native_max_value)
+
+    async def _async_write(self, value: float) -> None:
+        await self.coordinator.async_set_pv_fixed_power(round(value * 1000))
+
+
 # ── Battery SOC limits (web portal login) ─────────────────────────────────────
 # These map to the charge / discharge / safety-reserve limits editable in the
 # ATMOZEN app. They are NOT available over Modbus, so they are read and written
@@ -421,10 +527,16 @@ class AtmoceForcedCommandSelect(CoordinatorEntity[AtmoceCoordinator], SelectEnti
         FORCED_CMD_CHARGE:    "forced_charge",
         FORCED_CMD_DISCHARGE: "forced_discharge",
         FORCED_CMD_AUTO:      "battery_managed",
+        # Protocol V1.6. Untested on older gateways, which may refuse it.
+        FORCED_CMD_STANDBY:   "standby",
     }
     _OPTION_TO_CMD: ClassVar[dict[str, int]] = {
         v: k for k, v in _CMD_TO_OPTION.items()
     }
+    # Commands that run off the staged target SOC, duration and power.
+    _USES_FORCED_PARAMS: ClassVar[frozenset[int]] = frozenset(
+        {FORCED_CMD_CHARGE, FORCED_CMD_DISCHARGE}
+    )
 
     def __init__(self, coordinator: AtmoceCoordinator) -> None:
         super().__init__(coordinator)
@@ -448,6 +560,13 @@ class AtmoceForcedCommandSelect(CoordinatorEntity[AtmoceCoordinator], SelectEnti
             # (self-use/TOU).
             await self.coordinator.async_set_forced_command(cmd)
             await self.coordinator.async_set_remote_control(False)
+        elif cmd not in self._USES_FORCED_PARAMS:
+            # Standby is a Modbus command too, so it needs remote control, but
+            # it takes no target SOC, duration or power:
+            # the staged parameters stay staged for the next forced charge or
+            # discharge.
+            await self.coordinator.async_set_remote_control(True)
+            await self.coordinator.async_set_forced_command(cmd)
         else:
             # This is where a forced charge or discharge actually begins, so it
             # is where everything it needs comes together. The gateway ignores
@@ -517,6 +636,8 @@ class AtmoceForcedModeSelect(CoordinatorEntity[AtmoceCoordinator], SelectEntity)
         FORCED_MODE_SOC:      "target_soc",
         FORCED_MODE_DURATION: "duration",
         FORCED_MODE_BOTH:     "soc_duration",
+        # Protocol V1.6: the forced command runs until another one replaces it.
+        FORCED_MODE_NONE:     "no_limit",
     }
     _OPTION_TO_MODE: ClassVar[dict[str, int]] = {
         v: k for k, v in _MODE_TO_OPTION.items()

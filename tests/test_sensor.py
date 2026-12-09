@@ -103,8 +103,9 @@ class TestSensorDescriptions:
         assert len(keys) == len(set(keys)), "Duplicate sensor keys found"
 
     def test_expected_sensor_count(self):
-        # 29 sensors defined in SENSOR_DESCRIPTIONS (4 of them three-phase only)
-        assert len(SENSOR_DESCRIPTIONS) == 29
+        # 32 sensors defined in SENSOR_DESCRIPTIONS (4 of them three-phase only,
+        # 1 protocol V1.6 only)
+        assert len(SENSOR_DESCRIPTIONS) == 32
 
 
 class TestDeviceInfo:
@@ -121,12 +122,15 @@ class TestGatewayWithoutBattery:
     """A gateway set up with zero batteries gets no battery entities."""
 
     @staticmethod
-    async def _setup(has_battery: bool, three_phase: bool = True) -> list:
+    async def _setup(
+        has_battery: bool, three_phase: bool = True, v16: bool = True
+    ) -> list:
         from custom_components.atmoce.sensor import async_setup_entry
 
         coord = _make_coordinator({})
         coord.has_battery = has_battery
         coord.three_phase = three_phase
+        coord.has_v16_controls = v16
         hass = MagicMock()
         hass.data = {DOMAIN: {"entry": coord}}
         entry = MagicMock()
@@ -155,3 +159,29 @@ class TestGatewayWithoutBattery:
         assert not PHASE_SENSOR_KEYS & set(keys)
         assert {"grid_voltage", "grid_current"} <= set(keys)   # phase A stays
         assert len(keys) == len(SENSOR_DESCRIPTIONS) - len(PHASE_SENSOR_KEYS)
+
+
+    @pytest.mark.asyncio
+    async def test_before_v16_there_is_no_gateway_time(self):
+        keys = await self._setup(has_battery=True, v16=False)
+        assert "gateway_time" not in keys
+        assert len(keys) == len(SENSOR_DESCRIPTIONS) - 1
+
+
+class TestV16Sensors:
+    def _sensor(self, key: str, data: dict) -> AtmoceSensor:
+        sensor = AtmoceSensor.__new__(AtmoceSensor)
+        sensor.coordinator = _make_coordinator(data)
+        sensor.entity_description = next(d for d in SENSOR_DESCRIPTIONS if d.key == key)
+        return sensor
+
+    def test_gateway_time_is_a_utc_datetime(self):
+        from datetime import UTC, datetime
+
+        # Read from a real MC100 on 2026-12-06
+        value = self._sensor("gateway_time", {"gateway_time": 1796589985}).native_value
+        assert value == datetime(2026, 12, 6, 20, 46, 25, tzinfo=UTC)
+
+    @pytest.mark.parametrize("key", ["pv_reactive_power", "battery_reactive_power"])
+    def test_reactive_power_is_passed_through(self, key):
+        assert self._sensor(key, {key: -322}).native_value == -322

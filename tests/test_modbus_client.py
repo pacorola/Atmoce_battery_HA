@@ -267,3 +267,76 @@ class TestBatteryRunningStatus:
         data = await client.async_fetch_all()
         assert data["battery_running_status"] is None
         assert data["grid_status"] == 1
+
+
+
+class TestV16Registers:
+    """Power limits, PV setpoint and clock: protocol V1.6 only."""
+
+    _LIMITS = {
+        # charge 3000 W, discharge no limit, PV no limit, export 0, import 6000 W
+        60318: 0, 60319: 3000,
+        60320: 0xFFFF, 60321: 0xFFFF,
+        60322: 0xFFFF, 60323: 0xFFFF,
+        60324: 0, 60325: 0,
+        60326: 0, 60327: 6000,
+    }
+
+    @pytest.mark.asyncio
+    async def test_limits_setpoint_and_clock_are_read(self):
+        client, _ = _client({
+            **_BASE, 60026: 0x0106, **self._LIMITS,
+            60060: 0x6B15, 60061: 0x5BA1, 60330: 0x0098, 60331: 0x9680,
+        })
+        data = await client.async_fetch_all()
+        assert data["battery_charge_limit"] == 3000
+        assert data["battery_discharge_limit"] == 0xFFFFFFFF
+        assert data["pv_power_limit"] == 0xFFFFFFFF
+        assert data["grid_export_limit"] == 0
+        assert data["grid_import_limit"] == 6000
+        assert data["gateway_time"] == 0x6B155BA1
+        assert data["pv_fixed_power"] == 10_000_000
+
+    @pytest.mark.asyncio
+    async def test_older_protocol_never_reads_them(self):
+        client, fake = _client({**_BASE, 60026: 0x0105, **self._LIMITS})
+        data = await client.async_fetch_all()
+        assert {60318, 60330, 60060}.isdisjoint(fake.reads)
+        assert data["grid_import_limit"] is None
+        assert data["gateway_time"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_failed_first_read_is_not_repeated(self):
+        client, fake = _client({**_BASE, 60026: 0x0106})
+        await client.async_fetch_all()
+        data = await client.async_fetch_all()
+        assert fake.reads.count(60318) == 1
+        assert fake.reads.count(60330) == 1
+        assert data["grid_export_limit"] is None
+        assert data["station_status"] == 0
+
+    @pytest.mark.asyncio
+    async def test_reactive_power_is_signed(self):
+        client, _ = _client({
+            **_BASE, 60075: 0, 60076: 191, 60077: 0xFFFF, 60078: 0x10000 - 322,
+        })
+        data = await client.async_fetch_all()
+        assert data["pv_reactive_power"] == 191
+        assert data["battery_reactive_power"] == -322
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("key", "address"),
+        [
+            ("battery_charge_limit", 60318),
+            ("battery_discharge_limit", 60320),
+            ("pv_power_limit", 60322),
+            ("grid_export_limit", 60324),
+            ("grid_import_limit", 60326),
+        ],
+    )
+    async def test_each_limit_writes_its_own_register(self, key, address):
+        client = AtmoceModbusClient("host", 502, 1)
+        client._write_uint32 = AsyncMock()
+        await client.async_set_power_limit(key, 0xFFFFFFFF)
+        client._write_uint32.assert_awaited_once_with(address, 0xFFFFFFFF)

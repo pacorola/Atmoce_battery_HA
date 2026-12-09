@@ -25,6 +25,8 @@ from .const import (
     MI_OFF_SN,
     MI_OFF_TEMPERATURE,
     MODBUS_TIMEOUT,
+    POWER_LIMIT_KEYS,
+    POWER_LIMITS_MIN_PROTOCOL,
     REG_ACTIVE_POWER_PCT,
     REG_BATTERY_CHARGED_DAILY,
     REG_BATTERY_CHARGED_TOTAL,
@@ -35,6 +37,7 @@ from .const import (
     REG_BATTERY_MODE,
     REG_BATTERY_POWER,
     REG_BATTERY_RATED_ENERGY,
+    REG_BATTERY_REACTIVE_POWER,
     REG_BATTERY_RUNNING_STATUS,
     REG_BATTERY_SOC,
     REG_BATTERY_STATUS,
@@ -56,14 +59,18 @@ from .const import (
     REG_GRID_STATUS,
     REG_GRID_VOLTAGE,
     REG_HW_VERSION,
+    REG_POWER_LIMITS,
     REG_PROTOCOL_VERSION,
     REG_PV_ENERGY_DAILY,
     REG_PV_ENERGY_TOTAL,
+    REG_PV_FIXED_POWER,
     REG_PV_POWER,
     REG_PV_RATED_POWER,
+    REG_PV_REACTIVE_POWER,
     REG_RESET,
     REG_SN,
     REG_STATION_STATUS,
+    REG_SYSTEM_TIME,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -168,6 +175,10 @@ class AtmoceModbusClient:
         # read zero or the read fails (older firmware may let an unknown address
         # time out, and that must not repeat on every poll).
         self._three_phase: bool | None = None
+        # Registers some firmware may not have, by name: True once read on
+        # this connection, False when the first read failed (not read again
+        # until the next connection, for the same timeout reason as above).
+        self._optional: dict[str, bool] = {}
 
     @property
     def three_phase(self) -> bool | None:
@@ -178,6 +189,7 @@ class AtmoceModbusClient:
     async def async_connect(self) -> None:
         self._protocol_version = None
         self._three_phase = None
+        self._optional = {}
         self._client = AsyncModbusTcpClient(
             self._host,
             port=self._port,
@@ -294,10 +306,16 @@ class AtmoceModbusClient:
         await safe("pv_energy_daily",  self._read_uint32(REG_PV_ENERGY_DAILY[0]))
         await safe("pv_energy_total",  self._read_uint64(REG_PV_ENERGY_TOTAL[0]))
         await safe("pv_rated_power",   self._read_uint32(REG_PV_RATED_POWER[0]))
+        await self._optional_read(
+            data, "pv_reactive_power", self._read_int32(REG_PV_REACTIVE_POWER[0])
+        )
 
         # Battery
         await safe("battery_soc",               self._read_uint16(REG_BATTERY_SOC[0]))
         await safe("battery_power",             self._read_int32(REG_BATTERY_POWER[0]))
+        await self._optional_read(
+            data, "battery_reactive_power", self._read_int32(REG_BATTERY_REACTIVE_POWER[0])
+        )
         await safe("battery_status",            self._read_uint16(REG_BATTERY_STATUS[0]))
         await safe("battery_mode",              self._read_uint16(REG_BATTERY_MODE[0]))
         await safe("battery_dispatch_power",    self._read_int32(REG_DISPATCH_POWER[0]))
@@ -336,6 +354,18 @@ class AtmoceModbusClient:
         else:
             data["grid_status"] = None
             data["battery_running_status"] = None
+
+        if (data["protocol_version"] or 0) >= POWER_LIMITS_MIN_PROTOCOL:
+            await self._optional_read(
+                data, "gateway_time", self._read_uint32(REG_SYSTEM_TIME[0])
+            )
+            await self._optional_read(
+                data, "pv_fixed_power", self._read_uint32(REG_PV_FIXED_POWER[0])
+            )
+            await self._read_power_limits(data)
+        else:
+            for key in ("gateway_time", "pv_fixed_power", *POWER_LIMIT_KEYS):
+                data[key] = None
 
         # Apply scales
         def scale(key: str, factor: float) -> None:
@@ -378,6 +408,34 @@ class AtmoceModbusClient:
             parsed["index"] = index
             result.append(parsed)
         return result
+
+    async def _optional_read(self, data: dict[str, Any], key: str, coro) -> None:
+        """Read a register the firmware may lack into data[key], or None."""
+        data[key] = None
+        if self._optional.get(key) is False:
+            coro.close()
+            return
+        try:
+            data[key] = await coro
+        except (ModbusException, ConnectionError, OSError) as exc:
+            _LOGGER.debug("Register read failed for %s: %s", key, exc)
+            self._optional.setdefault(key, False)
+            return
+        self._optional[key] = True
+
+    async def _read_power_limits(self, data: dict[str, Any]) -> None:
+        """Read the five V1.6 power limits as raw W (POWER_LIMIT_NONE = none)."""
+        for key in POWER_LIMIT_KEYS:
+            data[key] = None
+        block: dict[str, Any] = {}
+        await self._optional_read(
+            block, "power_limits", self._read_holding(REG_POWER_LIMITS[0], 10)
+        )
+        regs = block["power_limits"]
+        if regs is None:
+            return
+        for i, key in enumerate(POWER_LIMIT_KEYS):
+            data[key] = _regs_to_uint32(regs[2 * i:2 * i + 2])
 
     async def _read_phases_b_c(self, data: dict[str, Any]) -> None:
         """Read phases B and C into data (raw values, scaled by the caller).
@@ -432,6 +490,14 @@ class AtmoceModbusClient:
     async def async_set_dispatch_power(self, power_w: int) -> None:
         """Signed watts: negative=charge, positive=discharge."""
         await self._write_int32(REG_DISPATCH_POWER[0], int(power_w))
+
+    async def async_set_power_limit(self, key: str, watts: int) -> None:
+        """Write one of POWER_LIMIT_KEYS in W (POWER_LIMIT_NONE lifts it)."""
+        address = REG_POWER_LIMITS[0] + 2 * POWER_LIMIT_KEYS.index(key)
+        await self._write_uint32(address, watts)
+
+    async def async_set_pv_fixed_power(self, watts: int) -> None:
+        await self._write_uint32(REG_PV_FIXED_POWER[0], watts)
 
     async def async_set_active_power_pct(self, pct: float) -> None:
         """0–100 %, register scale ×10."""

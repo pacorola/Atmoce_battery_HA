@@ -48,6 +48,7 @@ from .const import (
     MI_RETRY_AFTER,
     MI_SCAN_INTERVAL,
     MODBUS_RETRY_COUNT,
+    POWER_LIMITS_MIN_PROTOCOL,
     SOURCE_CLOUD,
     SOURCE_MODBUS,
     WEB_FIELD_BACKUP_SOC,
@@ -234,6 +235,11 @@ class AtmoceCoordinator(DataUpdateCoordinator):
     def three_phase(self) -> bool:
         """Whether the gateway reports a voltage on grid phases B or C."""
         return bool(self._modbus.three_phase)
+
+    @property
+    def has_v16_controls(self) -> bool:
+        """Whether the gateway speaks protocol V1.6 (power limits, PV setpoint)."""
+        return ((self.data or {}).get("protocol_version") or 0) >= POWER_LIMITS_MIN_PROTOCOL
 
     @property
     def has_battery(self) -> bool:
@@ -523,6 +529,14 @@ class AtmoceCoordinator(DataUpdateCoordinator):
     async def async_set_dispatch_power(self, power_w: int) -> None:
         await self._ensure_modbus()
         await self._modbus.async_set_dispatch_power(power_w)
+
+    async def async_set_power_limit(self, key: str, watts: int) -> None:
+        await self._ensure_modbus()
+        await self._modbus.async_set_power_limit(key, watts)
+
+    async def async_set_pv_fixed_power(self, watts: int) -> None:
+        await self._ensure_modbus()
+        await self._modbus.async_set_pv_fixed_power(watts)
 
     async def async_reset_gateway(self) -> None:
         await self._ensure_modbus()
